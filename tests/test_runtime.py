@@ -57,6 +57,7 @@ from custom_components.vtherm_zone_boiler_demand.core.answer import (
 )
 from custom_components.vtherm_zone_boiler_demand.core.compare import Agreement
 from custom_components.vtherm_zone_boiler_demand.core.heat import START_PROOF_S
+from custom_components.vtherm_zone_boiler_demand.core.held_off import UNREADABLE_S, Signal
 from custom_components.vtherm_zone_boiler_demand.core.house import (
     HouseReason,
     Outcome,
@@ -66,6 +67,7 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     NO_SAFETY_DELAY_S,
     CheckParams,
     HeatParams,
+    HeldOffParams,
     HouseParams,
     Keep,
     Way,
@@ -461,8 +463,7 @@ def test_settings_default_to_the_cores_defaults() -> None:
 def test_there_is_no_mode_and_no_boiler_pick_in_the_settings() -> None:
     """D-7 and D-4: the plugin controls once set up; no entity's state is read for the boiler."""
     names = {f.name for f in fields(Settings)}
-    assert names == {"house", "checks", "zones", "heat"}
-    assert [f.name for f in fields(Settings)][-1] == "heat"
+    assert names == {"house", "checks", "zones", "heat", "held_off"}
     assert not hasattr(Settings(), "control")
 
 
@@ -4120,7 +4121,16 @@ def test_the_new_fields_come_last_with_their_defaults() -> None:
     assert list(zone_fields)[-3:] == ["settings", "power_w", "has_percent"]
     assert Snapshot.__dataclass_fields__["boiler_on"].default is None
     assert Snapshot.__dataclass_fields__["threshold_w"].default is None
-    assert list(Snapshot.__dataclass_fields__)[-2:] == ["boiler_on", "threshold_w"]
+    assert {
+        name: Snapshot.__dataclass_fields__[name].default
+        for name in list(Snapshot.__dataclass_fields__)[-5:]
+    } == {
+        "boiler_on": None,
+        "threshold_w": None,
+        "held_off": False,
+        "held_for_s": None,
+        "held_off_signal": Signal.NOT_SET,
+    }
 
 
 async def test_the_totals_are_a_read_only_view_equal_to_what_the_store_writes(
@@ -6300,3 +6310,229 @@ async def test_a_listener_changes_no_request_no_command_and_no_answer(home: Home
     assert len(heard) == len(with_listeners["answers"])
     assert home.api is not None
     assert home.api.requested_in_answer == 0
+
+
+# --- the heating held off ---------------------------------------------------------------------
+
+HOLD = "binary_sensor.boiler_hold"
+HELD = Settings(held_off=HeldOffParams(entity_id=HOLD))
+
+
+async def hold(home: Home, state: str | None, **attributes: Any) -> None:
+    """The entity that holds the heating off shows ``state`` (None: it is gone)."""
+    if state is None:
+        home.hass.states.async_remove(HOLD)
+    else:
+        set_state(home.hass, HOLD, state, **attributes)
+    await home.settle()
+
+
+def assert_held(runtime: ZbdRuntime, home: Home) -> None:
+    assert runtime.command is False
+    assert snap(runtime).held_off is True
+    assert snap(runtime).decision.reason is HouseReason.HELD_OFF
+    assert home.boiler.is_on is False
+
+
+async def test_the_hold_stops_the_boiler_at_once_and_its_end_starts_it_again(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD)
+    assert (snap(runtime).held_off, snap(runtime).held_off_signal) == (False, Signal.OFF)
+    assert snap(runtime).held_for_s is None
+    await hold(home, "on")
+    assert_held(runtime, home)
+    assert home.boiler.decisions[-1].answer is False
+    assert snap(runtime).held_off_signal is Signal.ON
+    await home.advance(600)
+    assert_held(runtime, home)
+    assert snap(runtime).held_for_s == pytest.approx(600.0, abs=TICK.total_seconds())
+    await hold(home, "off")
+    await home.advance(30)
+    assert (runtime.command, home.boiler.is_on) == (True, True)
+    assert (snap(runtime).held_off, snap(runtime).held_for_s) == (False, None)
+
+
+async def test_without_an_entity_picked_nothing_holds(home: Home) -> None:
+    set_state(home.hass, HOLD, "on")
+    runtime = await house(home, True)
+    assert (snap(runtime).held_off, snap(runtime).held_off_signal) == (False, Signal.NOT_SET)
+
+
+@pytest.mark.parametrize("state", [None, "unavailable", "unknown", "standby", "ON"])
+async def test_an_entity_that_cannot_be_read_from_the_start_holds_nothing(
+    home: Home, state: str | None
+) -> None:
+    if state is not None:
+        set_state(home.hass, HOLD, state)
+    runtime = await house(home, True, settings=HELD)
+    assert (snap(runtime).held_off, snap(runtime).held_off_signal) == (False, Signal.UNREADABLE)
+
+
+@pytest.mark.parametrize("state", [None, "unavailable", "unknown", "standby"])
+async def test_a_hold_stands_for_two_minutes_after_the_entity_is_lost(
+    home: Home, state: str | None
+) -> None:
+    set_state(home.hass, HOLD, "on")
+    runtime = await house(home, False, settings=HELD)
+    want(home, True)
+    await home.advance(60)
+    assert_held(runtime, home)
+    await hold(home, state)
+    await home.advance(UNREADABLE_S - 30)
+    assert_held(runtime, home)
+    assert snap(runtime).held_off_signal is Signal.UNREADABLE
+    await home.advance(60)
+    assert (snap(runtime).held_off, runtime.command) == (False, True)
+
+
+async def test_another_entity_picked_during_a_hold_is_judged_from_nothing(home: Home) -> None:
+    set_state(home.hass, HOLD, "on")
+    set_state(home.hass, "switch.other_hold", "unavailable")
+    runtime = await house(home, False, settings=HELD)
+    want(home, True)
+    await home.advance(30)
+    assert_held(runtime, home)
+    other = HeldOffParams(entity_id="switch.other_hold")
+    runtime.apply_settings(home.chosen(Settings(held_off=other)))
+    await home.advance(30)
+    assert (snap(runtime).held_off, runtime.command) == (False, True)
+
+
+async def test_an_attribute_of_the_entity_asks_for_no_evaluation(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD)
+    await home.advance(30)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    await hold(home, "off", friendly_name="Boiler hold")
+    await home.advance(DEBOUNCE_S + 1)
+    assert calls.calls == 0
+    await hold(home, "on")
+    assert calls.calls > 0
+
+
+@pytest.mark.parametrize("cause", [Cause.UNLINKED, Cause.FAILS])
+async def test_an_evaluation_that_judges_nothing_keeps_a_held_no_heat(
+    home: Home, cause: Cause
+) -> None:
+    """The entity goes off while the plugin cannot judge: nothing makes it "heat" again."""
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD, thresholds=False)
+    await hold(home, "on")
+    break_it(home, runtime, cause)
+    await home.advance(30)
+    await hold(home, "off")
+    await home.advance(30)
+    assert runtime.command is False
+    assert home.boiler.is_on is False
+
+
+async def test_a_hold_in_a_blind_evaluation_ends_a_standing_heat(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD, thresholds=False)
+    break_it(home, runtime, Cause.UNLINKED)
+    await home.advance(30)
+    assert runtime.command is True  # it stands while VT says the boiler runs
+    await hold(home, "on")
+    await home.advance(DEBOUNCE_S + 1)
+    assert runtime.command is False
+    await hold(home, "off")
+    await home.advance(30)
+    assert runtime.command is False
+
+
+async def test_an_answer_too_old_leaves_vts_thresholds_to_decide_though_held(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD, thresholds=True)
+    break_it(home, runtime, Cause.FAILS)
+    await home.advance(ANSWER_MAX_AGE_S + 30)
+    await hold(home, "on")
+    await home.advance(30)
+    assert runtime.command is None
+    assert home.boiler.is_on is True
+
+
+@pytest.mark.parametrize("how", ["waiting", "not_configured"])
+async def test_a_hold_while_vt_cannot_command_crashes_nothing(home: Home, how: str) -> None:
+    set_state(home.hass, HOLD, "off")
+    home.vt()
+    if how == "waiting":
+        home.boiler.starting = True
+    else:
+        home.boiler.has_activate = False
+        home.boiler.has_deactivate = False
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start(HELD)
+    await hold(home, "on")
+    await home.advance(SETTLED_S)
+    assert (runtime.failed, runtime.command) == (False, False)
+    if how == "waiting":
+        home.boiler.finish_starting()
+        await home.settle()
+    assert True not in home.boiler.commands
+
+
+async def test_a_hold_that_toggles_faster_than_vts_delay_lets_no_start_through(
+    home: Home,
+) -> None:
+    set_state(home.hass, HOLD, "on")
+    home.vt()
+    home.valve_time(OPENING_S)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start(HELD)
+    await home.advance(SETTLED_S + OPENING_S)
+    for _ in range(6):
+        await hold(home, "off")
+        await home.advance(60)
+        await hold(home, "on")
+        await home.advance(60)
+    assert True not in home.boiler.commands
+    assert runtime.failed is False
+    await hold(home, "off")
+    await home.advance(OPENING_S * 2)
+    assert home.boiler.burning is True
+
+
+async def test_a_hold_over_before_the_loop_has_turned_changes_nothing(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD)
+    set_state(home.hass, HOLD, "on")
+    set_state(home.hass, HOLD, "off")
+    await home.advance(60)
+    assert (runtime.command, home.boiler.is_on, runtime.failed) == (True, True, False)
+
+
+async def test_held_time_is_in_no_comparison_and_counts_for_no_zone(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD, thresholds=True)
+    await hold(home, "on")
+    await home.advance(30)
+    compare, checked = compare_of(runtime), view(runtime, "z1")
+    await home.advance(600)
+    after = compare_of(runtime)
+    assert after.kind is Agreement.NOT_COMPARED
+    assert after.unjudged_s - compare.unjudged_s == pytest.approx(600.0, abs=1.0)
+    assert (after.needless_s, after.waiting_s, after.agree_s) == (
+        compare.needless_s,
+        compare.waiting_s,
+        compare.agree_s,
+    )
+    assert view(runtime, "z1").run_s == checked.run_s
+    assert view(runtime, "z1").asking_share == checked.asking_share
+
+
+async def test_after_stop_the_entity_is_followed_no_more_and_nothing_is_remembered(
+    home: Home,
+) -> None:
+    set_state(home.hass, HOLD, "on")
+    runtime = await house(home, False, settings=HELD)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    await runtime.async_stop()
+    await hold(home, "off")
+    await hold(home, "unavailable")
+    assert calls.calls == 0
+    again = await home.start(HELD)
+    assert snap(again).held_off is False

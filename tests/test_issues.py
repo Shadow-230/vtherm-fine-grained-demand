@@ -46,12 +46,14 @@ from custom_components.vtherm_zone_boiler_demand import async_unload_entry
 from custom_components.vtherm_zone_boiler_demand import options as options_module
 from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
 from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRED
+from custom_components.vtherm_zone_boiler_demand.core.held_off import Signal
 from custom_components.vtherm_zone_boiler_demand.core.house import Outcome, Role
 from custom_components.vtherm_zone_boiler_demand.core.never import NeverCall
 from custom_components.vtherm_zone_boiler_demand.core.params import (
     LEAST_POWER_W,
     NO_SAFETY_DELAY_S,
     CheckParams,
+    HeldOffParams,
     Way,
     ZoneParams,
 )
@@ -141,6 +143,7 @@ HOUSE_IDS = {
     "opening_unknown",
     "all_silent",
     "settings_replaced",
+    "held_off_unreadable",
 }
 ZONE_PREFIXES = (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER, ZONE_NO_PERCENT, ZONE_COLD)
 GONE_IDS = {"boiler_missing", "start_waiting", "vt_unsupported", "delays_add_up"}
@@ -169,7 +172,7 @@ def _fresh_vt_api_class() -> Any:
 # --- the names are the plan's ---------------------------------------------------------------------
 
 
-def test_the_twenty_six_keys_are_the_plans() -> None:
+def test_the_twenty_eight_keys_are_the_plans() -> None:
     assert {key.value for key in IssueKey} == {
         "vt_missing",
         "control_unsupported",
@@ -197,8 +200,11 @@ def test_the_twenty_six_keys_are_the_plans() -> None:
         "zone_no_rule",
         "zone_no_percent",
         "zone_cold",
+        "held_off_unreadable",
+        "zone_cold_held_off",
     }
-    assert len(IssueKey) == 26
+    assert len(IssueKey) == 28
+    assert [key.value for key in HOUSE_KEYS][-2:] == ["held_off_unreadable", "settings_replaced"]
     assert {key.value for key in HOUSE_KEYS} == HOUSE_IDS
     assert isinstance(IssueKey.VT_MISSING, str)
     assert not GONE_IDS & {key.value for key in IssueKey}
@@ -4190,3 +4196,86 @@ async def test_settings_replaced_names_a_zone_by_its_title_where_it_is_known(
     snapshot, settings = base
     cond = conds(snapshot, settings, problems=(problem,))["settings_replaced"]
     assert cond.placeholders["settings"] == listed
+
+
+# --- the heating held off ------------------------------------------------------------------------
+
+HOLD = "binary_sensor.boiler_hold"
+HELD_OPTIONS = {"held_off": {"entity_id": HOLD}}
+
+
+@pytest.mark.parametrize(
+    ("signal", "value"),
+    [
+        (Signal.UNREADABLE, True),
+        (Signal.ON, False),
+        (Signal.OFF, False),
+        (Signal.NOT_SET, False),
+    ],
+)
+async def test_the_entity_that_cannot_be_read_is_a_condition_of_the_house(
+    base: tuple[Snapshot, Settings], signal: Signal, value: bool
+) -> None:
+    snapshot, settings = base
+    picked = replace(settings, held_off=HeldOffParams(entity_id=HOLD))
+    cond = conds(replace(snapshot, held_off_signal=signal), picked, control=ACTIVE_VIEW)[
+        "held_off_unreadable"
+    ]
+    assert cond.value is value
+    assert cond.hold == Hold(3600.0, 300.0)
+    assert not cond.placeholders  # the panel shows the repairs to every user
+    assert conds(None, picked)["held_off_unreadable"].value is None
+
+
+@pytest.mark.parametrize(
+    ("held_for_s", "key"),
+    [
+        (None, IssueKey.ZONE_COLD),
+        (0.0, IssueKey.ZONE_COLD),
+        (3599.0, IssueKey.ZONE_COLD),
+        (3600.0, IssueKey.ZONE_COLD_HELD_OFF),
+        (90000.0, IssueKey.ZONE_COLD_HELD_OFF),
+    ],
+)
+async def test_the_cold_zones_text_names_the_hold_after_an_hour_of_it(
+    base: tuple[Snapshot, Settings], held_for_s: float | None, key: IssueKey
+) -> None:
+    snapshot, settings = base
+    cold = with_result(replace(snapshot, boiler_on=False), "z1", shortage_k=3.0)
+    shown = replace(cold, held_off=held_for_s is not None, held_for_s=held_for_s)
+    cond = conds(shown, settings, control=ACTIVE_VIEW)[ZONE_COLD + "z1"]
+    assert (cond.value, cond.key, cond.issue_id) == (True, key, ZONE_COLD + "z1")
+    assert dict(cond.placeholders) == {"zone": "Zone z1"}
+    assert cond.hold == COLD_HOLD
+
+
+async def test_a_lost_entity_is_told_after_an_hour_and_changes_no_heat(
+    site: IssueSite,
+) -> None:
+    site.healthy_vt()
+    site.add_zone("z1")
+    await site.setup(options=dict(HELD_OPTIONS))
+    site.link("z1")
+    await site.advance(59 * 60, step=60)
+    assert "held_off_unreadable" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+    await site.advance(3 * 60, step=60)
+    issue = site.issue("held_off_unreadable")
+    assert not issue.translation_placeholders
+    assert site.snap.decision.outcome is Outcome.HEAT
+    set_state(site.hass, HOLD, "off")
+    await site.advance(10 * 60, step=60)
+    assert "held_off_unreadable" not in site.issues()
+
+
+async def test_a_zone_cold_through_a_hold_of_an_hour_names_the_hold(site: IssueSite) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", current_temperature=16.0)
+    set_state(site.hass, HOLD, "on")
+    await site.setup(options=dict(HELD_OPTIONS))
+    site.link("z1")
+    await site.advance(63 * 60, step=60)
+    issue = site.issue(ZONE_COLD + "z1")
+    assert issue.translation_key == "zone_cold_held_off"
+    assert issue.translation_placeholders == {"zone": "Zone z1"}
+    assert "held_off_unreadable" not in site.issues()

@@ -229,7 +229,7 @@ describe("what the panel says of each shared answer", () => {
     ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
     ["idle-resting", [["By temperature", "heating", "starts at the mark, the call goes on"]]],
-    ["idle-held-off", [["By power", "90\u00a0W", FROM_150], ["By temperature", "enough", MARK]]],
+    ["idle-held-off", [["By power", "300\u00a0W", FROM_150], ["By temperature", "enough", MARK]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
     ["idle-no-zones", []],
     ["idle-no-zone-data", [["By temperature", "not known", MARK]]],
@@ -256,7 +256,7 @@ describe("what the panel says of each shared answer", () => {
   it("idle-held-off: nothing says that the zones are heated or how long the call goes on", () => {
     expect(house("idle-held-off").limits).toEqual([]);
     expect(house("idle-held-off").head.icon).toBe("pause");
-    expect(zone("idle-held-off", "living").limits).toEqual(["Starts the boiler by itself from 0.07\u00a0°C below its setpoint"]);
+    expect(zone("idle-held-off", "living").limits).toEqual(["Starts the boiler by itself from 0.1\u00a0°C below its setpoint"]);
     expect(zone("idle-held-off", "bedroom").limits.join()).not.toMatch(/call goes on|hold the call|Holds the call/);
   });
 

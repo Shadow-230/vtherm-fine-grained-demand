@@ -407,14 +407,16 @@ setpoint or how many watts it asks for, where it or its zones together start the
 is left before it has had enough (by power: under how many watts the call ends, for the zones together
 or for its own watts).
 
+While "Why" says that the entity chosen in the settings holds the heating off, neither the tiles nor the
+tab say how long the call goes on. The gauges then show only what the zones need to start the boiler.
+
 **The tab "Zone Boiler Demand"** has two pages. "Overview" shows:
 
 - **Now**: the answer and why.
 - **How near the boiler is to starting**: the gauges, one for each way in use. The thick line in the
   middle marks where the boiler starts, by power a thin one beside it where it stops. The arc goes to
   twice the start; with more it is full, and by power the number says how much. Once the boiler has run,
-  the heading is "How long the call goes on". While the heating is held off, the gauges show
-  only what the zones need to start the boiler.
+  the heading is "How long the call goes on".
 - **The last hours**: a chart of how near a start was, of each zone and of the plugin's call to the
   boiler. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where the data
   begin. Beside each row stands its last state with the time it was read; the chart is read again
@@ -581,7 +583,7 @@ central boiler gets no call to cool.
 **The plugin decides** while it works: it has judged the house within the last 2 minutes. Its
 answer, heat or no heat, is what VT gets whenever it asks. VT sends the commands. When it cannot
 judge the house for a moment, its last answer stands for 2 minutes at most, and a "heat" only while
-VT says the boiler runs.
+VT says the boiler runs and nothing holds the heating off.
 
 **An entity can hold the heating off**, if you chose one on the page "Home" ([12.1](#121-home)). It only
 turns "heat" into "no heat", never the other way. When VT's thresholds decide, they do so whatever the
@@ -761,6 +763,7 @@ Notes on the diagram:
 - With another plugin in its place, or a VT that cannot ask, the thresholds decide all the time.
 - After a break of more than 2 minutes the plugin answers again once its checks have worked for
   3 minutes in a row. The first check after a start answers at once.
+- While the chosen entity holds the heating off, the answer is "No heat" ([6](#6-safety-who-decides-when)).
 - "Heat" and "No heat" are the plugin's answer, not the flame: VT sends the command, and the
   boiler's own controls may hold it back.
 
@@ -976,15 +979,16 @@ asking ([12.3](#123-which-way-for-which-zone)).
 **When something else holds the heating off.** The field is optional. It is for a boiler whose controller
 at times does not let it heat: choose an entity that is on while it does not, for example a sensor of
 that controller. Never pick one that is on while the boiler heats, or only because nothing calls: the
-boiler might never start. Leave out hot water and the boiler's own short pauses too: each "no heat"
-takes the call to the boiler away, and VT counts its "Activation delay" anew. An entity that turns off
-and on faster than that delay lets no start through. The plugin's own entities cannot be chosen.
+boiler might never start. Nor one that follows hot water or the boiler's own short pauses: each "no
+heat" takes the call to the boiler away, and VT counts its "Activation delay" anew. If the entity is
+never off for as long as that delay, the boiler does not start. The plugin's own entities cannot be
+chosen.
 
 - **Only "on" holds.** Off, or a state that cannot be read, holds nothing. One exception: when the entity
   cannot be read while it holds, the hold lasts about two minutes more, then the plugin decides as
-  without it. After a restart it starts from what the entity says then.
-- **The call goes on through the hold.** When it ends, the boiler starts once a valve is open and VT's
-  "Activation delay" is over. Where the boiler had run for the call, this also heats zones that are a
+  without it. After a restart or a reload it starts from what the entity says then.
+- **The call goes on through the hold.** When it ends and the zones still need heat, the boiler starts
+  once a valve is open and VT's "Activation delay" is over. Where the boiler had run for the call, this also heats zones that are a
   little past their start but not yet at their end.
 
 ### 12.2 Zones

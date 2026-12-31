@@ -235,6 +235,7 @@ def test_the_reasons_and_the_roles_are_exactly_the_contracts() -> None:
         "all_silent",
         "no_clock",
         "bad_params",
+        "held_off",
     }
     assert {role.value for role in Role} == {
         "no_way",
@@ -257,6 +258,7 @@ def test_what_is_not_given_has_its_careful_value() -> None:
     assert (call.weight, call.has_percent, call.power_w) == (1.0, True, None)
     given = HouseInput({"hall": call})
     assert (given.boiler_on, given.off_taken, given.threshold_w) == (None, True, None)
+    assert given.held_off is False
     state = HouseState()
     assert (state.heating, state.on, state.ran, dict(state.members)) == (False, False, False, {})
     assert (state.heat_since, state.start_since) == (None, None)
@@ -3880,3 +3882,153 @@ def test_an_unknown_opening_in_a_pause_keeps_the_burn_and_the_call(
     relay = RelayZone(lambda now: unknown if now == 260.0 else now < 240.0, steady(0.8), 300.0)
     trace = relay_house(way, [relay], 300.0)
     assert heat_at(trace) == grid(300.0, 10.0)
+
+
+# -- the heating held off --------------------------------------------------------------------------
+
+
+def told(
+    home: Home,
+    now: float,
+    held_off: object,
+    boiler_on: object = False,
+    off_taken: bool = True,
+    **zones: ZoneCall,
+) -> Decision:
+    """An evaluation with what the runtime says of the hold."""
+    given = HouseInput(
+        zones,
+        boiler_on,  # type: ignore[arg-type]
+        off_taken,
+        home.threshold_w,  # type: ignore[arg-type]
+        held_off=held_off,  # type: ignore[arg-type]
+    )
+    decision = decide(home.state, given, home.params, now)
+    home.state = decision.state
+    return decision
+
+
+def but_for_the_heat(decision: Decision) -> tuple[object, ...]:
+    """All a decision says but its answer and reason."""
+    return (
+        replace(decision.state, heating=False, heat_since=None),
+        dict(decision.zones),
+        decision.shortage_fill,
+        decision.asked_w,
+        decision.end_w,
+    )
+
+
+@pytest.mark.parametrize(
+    "zones",
+    [
+        {"hall": temp(0.2)},
+        {"hall": temp(0.1), "bath": temp(0.1)},
+        {"hall": pct(0.15)},
+        {"hall": pct(0.075), "bath": pct(0.075)},
+    ],
+    ids=["alone", "together", "alone by power", "together by power"],
+)
+def test_a_start_held_off_gives_no_heat_and_keeps_the_call(zones: dict[str, ZoneCall]) -> None:
+    plain = once(**zones)
+    held = told(Home(), 0.0, True, **zones)
+    assert heats(plain)
+    assert (held.outcome, held.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
+    assert (held.state.heating, held.state.heat_since, held.state.on) == (False, None, True)
+    assert but_for_the_heat(held) == but_for_the_heat(plain)
+
+
+@both_ways
+def test_a_hold_in_a_burn_ends_the_heat_at_once(way: Way) -> None:
+    home, other = burning(hall=zone(way, 1.0)), burning(hall=zone(way, 1.0))
+    plain = other.at(300.0, True, False, hall=zone(way, 1.0))
+    held = told(home, 300.0, True, True, False, hall=zone(way, 1.0))
+    assert heats(plain)
+    assert (held.outcome, held.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
+    assert but_for_the_heat(held) == but_for_the_heat(plain)
+
+
+@pytest.mark.parametrize(
+    ("valve", "off_taken", "heat"),
+    [("open", True, True), ("open", False, False), ("shut", True, False), ("rest", True, False)],
+)
+def test_when_the_hold_ends_the_heat_is_given_as_any_other(
+    valve: str, off_taken: bool, heat: bool
+) -> None:
+    home = burning(hall=temp(1.0))
+    told(home, 300.0, True, True, False, hall=temp(1.0))
+    told(home, 330.0, True, False, True, hall=temp(1.0))
+    after = told(home, 360.0, False, False, off_taken, hall=temp(1.0, valve))
+    assert heats(after) is heat
+    assert after.reason is not HouseReason.HELD_OFF
+
+
+@both_ways
+def test_after_a_long_hold_a_zone_past_its_start_but_not_at_its_end_is_heated_on(
+    way: Way,
+) -> None:
+    home = burning(hall=zone(way, 1.0))
+    held = told(home, 300.0, True, True, False, hall=zone(way, EDGE[way]))
+    assert (held.outcome, held.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
+    held = told(home, 9000.0, True, hall=zone(way, EDGE[way]))
+    assert (held.state.on, held.zones["hall"].member) == (True, "caller")
+    after = told(home, 9030.0, False, hall=zone(way, EDGE[way]))
+    assert (after.outcome, after.reason) == (Outcome.HEAT, HouseReason.LASTING)
+
+
+@both_ways
+def test_a_call_that_has_not_run_is_taken_back_once_no_start_holds(way: Way) -> None:
+    home = Home()
+    assert told(home, 0.0, True, hall=zone(way, 1.0)).state.on is True
+    assert over(told(home, 3600.0, True, hall=zone(way, 0.0)))
+
+
+def test_a_relay_that_cycles_under_a_hold_keeps_one_reason() -> None:
+    """Five minutes on, five off: the call stands and "resting" would flip with every cycle."""
+    home = burning(floor=temp(1.0))
+    for index in range(8):
+        valve = "rest" if index % 2 else "open"
+        decision = told(home, 300.0 * (index + 1), True, floor=temp(1.0, valve))
+        assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
+    assert decision.zones["floor"].member == "caller"
+
+
+@pytest.mark.parametrize(
+    ("reason", "zones"),
+    [
+        (HouseReason.NOT_OPEN, {"hall": temp(1.0, "shut")}),
+        (HouseReason.OPENING_UNKNOWN, {"hall": temp(1.0, "unknown")}),
+        (HouseReason.BELOW_LIMIT, {"hall": temp(0.1)}),
+        (HouseReason.NOTHING, {"hall": temp(-1.0)}),
+        (HouseReason.NO_ZONE_DATA, {}),
+    ],
+)
+def test_where_no_heat_would_come_the_reason_stays_its_own(
+    reason: HouseReason, zones: dict[str, ZoneCall]
+) -> None:
+    held = told(Home(), 0.0, True, **zones)
+    assert (held.outcome, held.reason) == (Outcome.IDLE, reason)
+
+
+def test_a_new_heat_vt_could_not_be_given_is_not_blamed_on_the_hold() -> None:
+    """VT has not taken the "no heat" yet: no heat would come without the hold either."""
+    held = told(Home(), 0.0, True, False, False, hall=temp(1.0))
+    assert not heats(held)
+    assert held.reason is not HouseReason.HELD_OFF
+
+
+@pytest.mark.parametrize("wrong", [False, None, 1, 0, "on", "true", math.nan], ids=repr)
+def test_only_an_exact_true_holds(wrong: object) -> None:
+    decision = told(Home(), 0.0, wrong, hall=temp(1.0))
+    assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.ALONE)
+
+
+@pytest.mark.parametrize(
+    ("params", "now"),
+    [(replace(P, hysteresis_w=-1.0), 0.0), (P, math.nan)],
+    ids=["params", "clock"],
+)
+def test_a_hold_leaves_vts_thresholds_to_decide(params: HouseParams, now: float) -> None:
+    decision = told(Home(params), now, True, hall=temp(1.0))
+    assert decision.outcome is Outcome.DEFER
+    assert decision.reason in (HouseReason.BAD_PARAMS, HouseReason.NO_CLOCK)

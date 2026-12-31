@@ -320,6 +320,7 @@ async def test_the_home_page_has_three_sections_and_the_cores_defaults(
     assert sections_of(form) == {
         "temperature": ["limit_k", "end_k", "lasts_min"],
         "power": ["hysteresis_w"],  # no start: that is VT's own threshold
+        "held_off": ["held_off_entity"],
         "common": ["overrun_by", "overrun_min", "pump_entity"],
     }
     assert default_of(form, "limit_k") == HOUSE.limit_k
@@ -327,6 +328,8 @@ async def test_the_home_page_has_three_sections_and_the_cores_defaults(
     assert default_of(form, "overrun_min") == HeatParams().overrun_s / 60
     assert default_of(form, "overrun_by") == "minutes"
     assert shown_of(form, "pump_entity") is MISSING
+    assert shown_of(form, "held_off_entity") is MISSING
+    assert conditions(form, "held_off_entity") == set()
 
 
 async def test_a_dependent_field_of_the_home_page_carries_its_condition(
@@ -544,6 +547,42 @@ async def test_a_pump_that_is_no_switch_like_entity_is_refused(
     form = await home_form(hass)
     try:
         result = await send(manager_of(hass), form, {"overrun_by": "entity", "pump_entity": bad})
+    except InvalidData:
+        return
+    assert result["type"] is FlowResultType.FORM
+    assert entries(hass) == []
+
+
+async def test_the_entity_that_holds_the_heating_off_and_own_entities(
+    hass: HomeAssistant,
+) -> None:
+    live = register_own(hass, "left_by_an_earlier_setup")
+    form = await home_form(hass)
+    assert live in selector_config(form, "held_off_entity")["exclude_entities"]
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"held_off_entity": live})
+    late = register_own(hass, "registered_late")
+    again = await send(manager_of(hass), form, {"held_off_entity": late})
+    assert error_codes(again) == {"held_off": OptionError.OWN_ENTITY.value}
+    done = await send(manager_of(hass), again, {"held_off_entity": "input_boolean.heating_off"})
+    assert done["type"] is FlowResultType.MENU
+    assert handler_of(hass, done)._options["held_off"] == {"entity_id": "input_boolean.heating_off"}
+    # the page opens with it, and an answer without the field removes it
+    shown = await pick(manager_of(hass), done, "home")
+    assert suggested_of(shown, "held_off_entity") == "input_boolean.heating_off"
+    emptied = await send(manager_of(hass), shown, {})
+    assert "held_off" not in handler_of(hass, emptied)._options
+
+
+@pytest.mark.parametrize(
+    "bad", ["sensor.hold", "binary_sensor.", "hold", 5, True, ["switch.a"]], ids=repr
+)
+async def test_an_entity_that_cannot_hold_the_heating_off_is_refused(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    form = await home_form(hass)
+    try:
+        result = await send(manager_of(hass), form, {"held_off_entity": bad})
     except InvalidData:
         return
     assert result["type"] is FlowResultType.FORM

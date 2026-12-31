@@ -417,14 +417,16 @@ nastawy albo o ile watów prosi, kiedy ona sama albo strefy razem uruchamiają k
 będzie miała dość (według mocy: poniżej ilu watów kończy się wezwanie, dla stref razem albo dla jej
 własnych watów).
 
+Gdy „Dlaczego” mówi, że encja wybrana w ustawieniach wstrzymuje ogrzewanie, ani kafelki, ani zakładka nie
+mówią, do kiedy trwa wezwanie. Wskaźniki pokazują wtedy tylko, czego strefom trzeba do startu kotła.
+
 **Zakładka „Zone Boiler Demand”** ma dwie strony. „Podgląd” pokazuje:
 
 - **Teraz**: odpowiedź i jej powód.
 - **Jak blisko do startu kotła**: wskaźniki, po jednym dla każdego używanego mechanizmu. Gruba kreska
   na środku pokazuje, gdzie kocioł rusza, a według mocy cienka obok niej, gdzie staje. Łuk sięga do
   dwóch progów startu; powyżej jest pełny, a według mocy ile dokładnie, mówi liczba. Gdy kocioł już
-  pracował, nagłówek to „Do kiedy trwa wezwanie”. Gdy ogrzewanie jest wstrzymane, wskaźniki pokazują tylko,
-  czego strefom trzeba do startu kotła.
+  pracował, nagłówek to „Do kiedy trwa wezwanie”.
 - **Ostatnie godziny**: wykres tego, jak blisko było do startu, każdej strefy i wezwania kotła przez
   wtyczkę. Do wyboru są ostatnie 1, 6 lub 24 godziny; na start jest 6. Krótszy zapis zaczyna się tam,
   gdzie zaczynają się dane. Przy każdym wierszu stoi jego ostatni stan z godziną odczytu; wykres
@@ -596,7 +598,7 @@ przełączana jako kocioł centralny VT nie dostaje wezwania do chłodzenia.
 **Wtyczka decyduje**, dopóki działa: oceniła dom w ciągu ostatnich 2 minut. Jej odpowiedź, grzać
 albo nie grzać, jest tym, co VT dostaje, gdy pyta. Polecenia wysyła VT. Gdy przez chwilę nie może
 ocenić domu, jej ostatnia odpowiedź obowiązuje najwyżej 2 minuty, a „grzać” tylko wtedy, gdy VT mówi,
-że kocioł pracuje.
+że kocioł pracuje, a nic nie wstrzymuje ogrzewania.
 
 **Encja może wstrzymać ogrzewanie,** jeśli wybierzesz ją na stronie „Dom” ([12.1](#121-dom)). Zmienia
 tylko „grzać” na „nie grzać”, nigdy odwrotnie. Gdy decydują progi VT, decydują bez względu na to, co mówi
@@ -779,6 +781,8 @@ Uwagi do diagramu:
 - Gdy jej miejsce zajmuje inna wtyczka albo VT nie umie zapytać, progi decydują cały czas.
 - Po przerwie dłuższej niż 2 minuty wtyczka odpowiada znów, gdy jej sprawdzenia przechodzą bez
   przerwy przez 3 minuty. Pierwsze sprawdzenie po starcie odpowiada od razu.
+- Dopóki wybrana encja wstrzymuje ogrzewanie, odpowiedź to „Nie grzać”
+  ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 - „Grzać” i „Nie grzać” to odpowiedź wtyczki, a nie płomień: polecenie wysyła VT, a własne
   sterowanie kotła może je wstrzymać.
 
@@ -996,16 +1000,17 @@ proszą ([12.3](#123-który-mechanizm-dla-której-strefy)).
 **Gdy coś innego wstrzymuje ogrzewanie.** Pole jest opcjonalne. Jest dla kotła, którego sterownik czasem
 nie pozwala mu grzać: wybierz encję, która jest wtedy włączona, na przykład czujnik tego sterownika.
 Nigdy nie wybieraj takiej, która jest włączona, gdy kocioł grzeje, albo tylko dlatego, że nic go nie
-woła: kocioł mógłby nigdy nie ruszyć. Nie uwzględniaj też ciepłej wody ani własnych krótkich przerw
-kotła: każde „nie grzać” cofa wezwanie kotła, a VT odlicza „Opóźnienie załączenia” od nowa. Encja, która
-wyłącza się i włącza częściej, niż trwa to opóźnienie, nie przepuści żadnego startu. Własnych encji
-wtyczki nie da się wybrać.
+woła: kocioł mógłby nigdy nie ruszyć. Ani takiej, która reaguje na ciepłą wodę albo na własne krótkie
+przerwy kotła: każde „nie grzać” cofa wezwanie kotła, a VT odlicza „Opóźnienie załączenia” od nowa. Jeśli
+encja nigdy nie jest wyłączona tak długo, jak trwa to opóźnienie, kocioł nie ruszy. Własnych encji wtyczki
+nie da się wybrać.
 
 - **Wstrzymuje tylko „włączona”.** Wyłączona albo ze stanem, którego nie da się odczytać, niczego nie
   wstrzymuje. Jeden wyjątek: gdy encji nie da się odczytać w czasie wstrzymania, trwa ono jeszcze około
-  dwóch minut, a potem wtyczka decyduje jak bez niej. Po restarcie zaczyna od tego, co encja mówi wtedy.
-- **Wezwanie trwa przez wstrzymanie.** Gdy się skończy, kocioł rusza, gdy któryś zawór jest otwarty i
-  minie „Opóźnienie załączenia” z VT. Jeśli kocioł już pracował w tym wezwaniu, grzeje też strefy, które
+  dwóch minut, a potem wtyczka decyduje jak bez niej. Po restarcie albo przeładowaniu zaczyna od
+  tego, co encja mówi wtedy.
+- **Wezwanie trwa przez wstrzymanie.** Gdy się skończy, a strefy nadal potrzebują ciepła, kocioł
+  rusza, gdy któryś zawór jest otwarty i minie „Opóźnienie załączenia” z VT. Jeśli kocioł już pracował w tym wezwaniu, grzeje też strefy, które
   są trochę za swoim startem, ale jeszcze nie u swojego końca.
 
 ### 12.2 Strefy

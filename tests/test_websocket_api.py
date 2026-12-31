@@ -252,6 +252,8 @@ class H:
     horizon_s: int = HORIZON_S
     runs: bool = False
     """VT asks early and its activation delay ends, so that the boiler has run."""
+    held: str | None = None
+    """The entity that holds the heating off: off at first, on from half of the time on."""
 
 
 def options_of(house: H) -> dict[str, Any]:
@@ -439,6 +441,15 @@ HOUSES: dict[str, H] = {
         ),
         runs=True,
     ),
+    "idle-held-off": H(
+        zones=(
+            Z("entry-living", "Living room", lack=0.8, demand=0.40),
+            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.30, way="percent"),
+        ),
+        options={"held_off": {"entity_id": "input_boolean.heating_off"}},
+        runs=True,
+        held="input_boolean.heating_off",
+    ),
     "idle-not-open": H(
         zones=(
             Z("entry-living", "Living room", lack=1.2, demand=0.98, way="percent", valve="closed"),
@@ -620,6 +631,8 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
             translation_key=key,
             translation_placeholders=placeholders or None,
         )
+    if house.held is not None:
+        set_state(hass, house.held, "off")
     runtime = await set_up_entry(home, options_of(house))
     failing = patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom"))
     elapsed = 0
@@ -631,6 +644,8 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
             fake.on_percent = demand
         for uid in shuts.get(elapsed, []):
             home.fakes[uid].is_device_active = False
+        if house.held is not None and elapsed == house.horizon_s // 2:
+            set_state(hass, house.held, "on")
         if house.runs and elapsed == 2 * TICK_S:
             home.boiler.decide()
         if house.runs and pending_s >= VALVE_S:

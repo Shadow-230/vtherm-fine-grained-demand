@@ -63,6 +63,7 @@ from tests.vt_fakes import (
     OtherDecider,
     climate_entity,
     reset_vtherm_api_class,
+    set_state,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +98,9 @@ SNAPSHOT_KEYS = {
     "threshold_w",
     "zones",
     "compare",
+    "held_off",
+    "held_for_s",
+    "held_off_signal",
 }
 RUNTIME_KEYS = {
     "command",
@@ -319,7 +323,7 @@ async def test_the_settings_are_plain_data_with_each_zones_record(site: Site) ->
     site = await house(site, options={"zones": {"z2": record}})
     data = await diagnostics(site)
     settings = data["settings"]
-    assert set(settings) == {"house", "checks", "zones", "heat"}
+    assert set(settings) == {"house", "checks", "zones", "heat", "held_off"}
     assert settings["house"]["limit_k"] == HouseParams().limit_k  # read, never a literal
     assert "limit_pct" not in settings["house"]
     assert settings["house"]["hysteresis_w"] == HouseParams().hysteresis_w
@@ -390,10 +394,27 @@ async def test_the_options_of_the_older_build_are_dropped_silently_and_the_pick_
     assert data["settings_problems"] == []
     assert data["entry"]["options"]["boiler_entity_id"] == REDACTED
     assert data["entry"]["options"]["house"] == {"start_delay_s": 300.0}  # as stored
-    assert set(data["settings"]) == {"house", "checks", "zones", "heat"}
+    assert set(data["settings"]) == {"house", "checks", "zones", "heat", "held_off"}
     for name in ("start_delay_s", "settle_max_s", "boiler_entity_id", "alone", "joining"):
         assert name not in json.dumps(data["settings"])
     assert PICK not in json.dumps(data)
+
+
+async def test_the_entity_that_holds_the_heating_off_is_redacted_and_the_hold_is_told(
+    site: Site,
+) -> None:
+    held = "input_boolean.heating_off"
+    set_state(site.hass, held, "off")
+    site = await house(site, options={"held_off": {"entity_id": held}})
+    set_state(site.hass, held, "on")
+    await site.advance(120)
+    data = await diagnostics(site)
+    snapshot = data["snapshot"]
+    assert (snapshot["held_off"], snapshot["held_off_signal"]) == (True, "on")
+    assert snapshot["held_for_s"] == pytest.approx(site.snap.held_for_s)
+    assert data["settings"]["held_off"] == {"entity_id": REDACTED}
+    assert data["entry"]["options"]["held_off"] == {"entity_id": REDACTED}
+    assert held not in json.dumps(data)
 
 
 async def test_stored_settings_that_cannot_be_used_are_named(site: Site) -> None:
