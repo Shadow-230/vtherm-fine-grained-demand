@@ -225,7 +225,7 @@ The preparation in a pull request to `qas`; `qas → main` on the owner's word; 
 makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft a new release" with a
 new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
 with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,
-`-rc.N`; title "Zone Boiler Demand for Versatile Thermostat v<version>". Details:
+`-rc.N`; title "Zone Boiler Demand v<version>" (the owner, 2026-12-30). Details:
 `CONTRIBUTING.md`.
 
 - **The notes** are the changelog's `[Unreleased]`, in the order **Changed**, **Fixed**,

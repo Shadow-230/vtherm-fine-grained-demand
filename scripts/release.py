@@ -44,7 +44,8 @@ TAG = re.compile(
     rf"v(?P<version>(?P<major>{_NUMBER})\.(?P<minor>{_NUMBER})\.(?P<patch>{_NUMBER})"
     rf"(?:-(?P<kind>beta|rc)\.(?P<number>{_NUMBER}))?)"
 )
-PRODUCT = "Zone Boiler Demand for Versatile Thermostat"
+# The product's name in a release's title: the short one, without "for Versatile Thermostat".
+TITLE_NAME = "Zone Boiler Demand"
 REPOSITORY = "https://github.com/Shadow-230/vtherm-zone-boiler-demand"
 GUIDE = REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#installation"
 # A regular version's filed section of the changelog: ``## [X.Y.Z]``, no beta or candidate.
@@ -415,9 +416,9 @@ def prepare(
     if MANIFEST not in tree:
         raise ReleaseError(NO_MANIFEST)
     _manifest(_git(root, "cat-file", "blob", tree[MANIFEST][1]))
-    # "Zone Boiler Demand for Versatile Thermostat v<version>", a beta's and a release candidate's
-    # too; the notes begin with their sections, the title saying the version already.
-    title = f"{PRODUCT} {tag}"
+    # "Zone Boiler Demand v<version>", a beta's and a release candidate's too; the notes begin with
+    # their sections, the title saying the version already.
+    title = f"{TITLE_NAME} {tag}"
     notes: list[str] = []
     if kind:
         notes += [
