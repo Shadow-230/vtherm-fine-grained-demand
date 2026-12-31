@@ -408,7 +408,8 @@ is left before it has had enough (by power: under how many watts the call ends, 
 or for its own watts).
 
 While "Why" says that the entity chosen in the settings holds the heating off, neither the tiles nor the
-tab say how long the call goes on. The gauges then show only what the zones need to start the boiler.
+tab say how long the call goes on. The gauges then show only what the zones need to start the boiler, and
+the tile on each thermostat names the hold too.
 
 **The tab "Zone Boiler Demand"** has two pages. "Overview" shows:
 
@@ -903,7 +904,9 @@ wrong.
 ## 10. How often data updates
 
 - The plugin checks every zone every **30 s**, and about **5 s** after a thermostat changes, the state
-  of the entity that holds the heating off changes, or VT ends a control cycle. A change of VT's power threshold starts no check: it counts from the next one.
+  of the entity that holds the heating off changes, or VT ends a control cycle. When that entity turns
+  on, the check comes at once. A change of VT's power threshold starts no check: it counts from the next
+  one.
 
 - Every entity is written after each check. What the plugin shows in the
   VTherm Dashboard and on its cards is refreshed every **30 s**, the chart every **5 minutes**.

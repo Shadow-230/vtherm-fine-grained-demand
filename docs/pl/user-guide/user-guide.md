@@ -418,7 +418,8 @@ będzie miała dość (według mocy: poniżej ilu watów kończy się wezwanie, 
 własnych watów).
 
 Gdy „Dlaczego” mówi, że encja wybrana w ustawieniach wstrzymuje ogrzewanie, ani kafelki, ani zakładka nie
-mówią, do kiedy trwa wezwanie. Wskaźniki pokazują wtedy tylko, czego strefom trzeba do startu kotła.
+mówią, do kiedy trwa wezwanie. Wskaźniki pokazują wtedy tylko, czego strefom trzeba do startu kotła, a
+kafelek na każdym termostacie też mówi o wstrzymaniu.
 
 **Zakładka „Zone Boiler Demand”** ma dwie strony. „Podgląd” pokazuje:
 
@@ -925,7 +926,8 @@ VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI �
 ## 10. Jak często odświeżają się dane
 
 - Wtyczka sprawdza każdą strefę co **30 s** i około **5 s** po zmianie termostatu, po zmianie stanu
-  encji, która wstrzymuje ogrzewanie, albo po końcu cyklu VT. Zmiana progu mocy w VT nie wywołuje sprawdzenia: liczy się od najbliższego.
+  encji, która wstrzymuje ogrzewanie, albo po końcu cyklu VT. Gdy ta encja się włącza, sprawdzenie jest od
+  razu. Zmiana progu mocy w VT nie wywołuje sprawdzenia: liczy się od najbliższego.
 
 - Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
   Dashboard i na jej kartach, odświeża się co **30 s**, a wykres co **5 minut**.

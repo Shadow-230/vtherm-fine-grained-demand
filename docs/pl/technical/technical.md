@@ -131,8 +131,9 @@ przerwie zachowuje miejsce w wezwaniu, ale jego waty niczego nie trzymają. Gdy 
 dla innych jest tak, jakby nie było jej w wezwaniu. Liczy się każda prośba powyżej 0. „Grzać” jest dawane
 w jednym miejscu, tylko dopóki woda ma drogę. Gdy ogrzewanie jest wstrzymane
 (`held_off`), „grzać” staje się „nie grzać” z własnym powodem; udziały, sumy i wezwanie liczą się jak bez
-tego, a decyzja progów VT zostaje nietknięta. Każda decyzja nazywa udział w niej każdej strefy
-(`ZoneShare`), a teksty na ekranie powstają wyłącznie z tych kodów.
+tego, a decyzja progów VT zostaje nietknięta. Ten powód stoi wszędzie tam, gdzie strefom brakuje dość, by
+uruchomić kocioł, albo wezwanie trwa, także gdy żaden zawór nie jest otwarty. Każda decyzja nazywa udział w
+niej każdej strefy (`ZoneShare`), a teksty na ekranie powstają wyłącznie z tych kodów.
 
 **Oznaczenia** (`rogue.py`, `never.py`) mówią użytkownikowi o strefie. Nie zmieniają żadnej decyzji.
 
@@ -253,8 +254,10 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 ## 4. Jedna ocena
 
 `ZbdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
-climate strefy, po zmianie stanu encji, która wstrzymuje ogrzewanie, po cyklu sterowania VT i gdy termostat pojawia się lub znika, najwyżej raz na 5
-sekund. Zmiana progu mocy w VT nie wywołuje oceny: próg jest czytany przy następnej. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
+climate strefy, po zmianie stanu encji, która wstrzymuje ogrzewanie, po cyklu sterowania VT i gdy termostat
+pojawia się lub znika, najwyżej raz na 5 sekund. Tylko początek wstrzymania nie czeka tych 5 sekund. Zmiana
+progu mocy w VT nie wywołuje oceny: próg jest czytany przy następnej. Nie czeka na żaden plik ani sieć i
+nigdy nie zgłasza wyjątku.
 
 ```mermaid
 flowchart TD

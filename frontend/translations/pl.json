@@ -94,6 +94,7 @@
       "others": "Nie: kocioł centralny w Versatile Thermostat nie liczy tego termostatu. Zaznacz go tam, jeśli grzeje z kotła",
       "neither": "Jeszcze nie wiadomo",
       "note": "Wtyczka nie decyduje teraz o kotle; zobacz stronę Podgląd",
+      "held_off": "Encja wybrana w ustawieniach wstrzymuje ogrzewanie",
       "cooling": "Nie: strefa chłodzi",
       "lack": "Brakuje {lack} do nastawy",
       "above": "{over} powyżej nastawy",

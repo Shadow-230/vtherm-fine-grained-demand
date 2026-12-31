@@ -522,7 +522,9 @@ export function zoneCard(shown: Shown, thermostatId: string, t: Translate, langu
   if (shown.kind !== "view") return { head: withoutView(shown, t), why: [], limits: [], note: null };
   const view = shown.view;
   // The plugin decides about the boiler only while it answers and Versatile Thermostat follows.
-  const note = view.control === "active" && view.answer !== "defer" ? null : t("dashboard.zone.note");
+  const decides = view.control === "active" && view.answer !== "defer";
+  const held = view.reason === "held_off" ? t("dashboard.zone.held_off") : null;
+  const note = decides ? held : t("dashboard.zone.note");
   const bare = (head: Line): ZoneCard => ({ head, why: [], limits: [], note });
   if (view.reason === "evaluation_failed") return bare(say("unknown", "unknown", t("dashboard.zone.failed")));
   const zone = view.zones.find((one) => one.id === thermostatId);

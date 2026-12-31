@@ -258,6 +258,10 @@ describe("what the panel says of each shared answer", () => {
     expect(house("idle-held-off").head.icon).toBe("pause");
     expect(zone("idle-held-off", "living").limits).toEqual(["Starts the boiler by itself from 0.1\u00a0°C below its setpoint"]);
     expect(zone("idle-held-off", "bedroom").limits.join()).not.toMatch(/call goes on|hold the call|Holds the call/);
+    for (const name of ["living", "bedroom"]) {
+      expect(zone("idle-held-off", name).note).toBe("The entity chosen in the settings holds the heating off");
+    }
+    expect(zone("idle-resting", "living").note).toBeNull();
   });
 
   it.each(LANGUAGES)("idle-held-off (%s): the gauges are as before a burn, the start stays marked", (language) => {

@@ -4,8 +4,8 @@ Every 30 seconds, and — debounced 5 seconds — at a state change of a zone's 
 entity that holds the heating off, at a link created or removed and at the end of a VT control
 cycle, the runtime reads that entity and each counted zone, steps it, observes the two checks (the
 zone that keeps asking, the zone that can never call), decides, and keeps the result as a snapshot.
-A link never evaluates inside VT's calls: it only schedules an evaluation for the next turn of the
-event loop.
+Where a hold begins it does not wait for the debounce. A link never evaluates inside VT's calls: it
+only schedules an evaluation for the next turn of the event loop.
 
 **The answer** (``core/answer.py``) is that of the last evaluation that could judge the house. One
 that raised, that found the plugin's own settings or clock unusable, or that was **blind** — VT
@@ -53,7 +53,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from homeassistant.const import EVENT_COMPONENT_LOADED
+from homeassistant.const import EVENT_COMPONENT_LOADED, STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
@@ -496,8 +496,6 @@ class ZbdRuntime:
         """Whether something else holds the heating off, as last judged."""
         self._held_off_id: str | None = None
         """The entity that was judged by."""
-        self._state_only: str | None = None
-        """That entity where only its state is followed: it is no zone's climate."""
         self._boiler = HeatState()
         """VT's last command to the boiler, from its questions."""
         self._start_seen: float | None = None
@@ -653,6 +651,12 @@ class ZbdRuntime:
         if answered.heat is True and (held_off or self._boiler.boiler is not True):
             return replace(answered, heat=False)
         return answered
+
+    def _is_held_off(self) -> bool:
+        """Whether the heating is held off where an evaluation failed: as last judged, or by what
+        the entity says now."""
+        picked = self._settings.held_off.entity_id
+        return self._held_off.on or held_off_signal(self._hass, picked) is Signal.ON
 
     def _unanswered(self) -> bool:
         """Whether VT has taken requests and asked nothing since, for ``FOLLOW_MARGIN_S``. VT's
@@ -850,7 +854,7 @@ class ZbdRuntime:
         try:
             self._evaluate()
         except Exception:
-            self._answered = self._unjudged(self._answered, self._held_off.on)
+            self._answered = self._unjudged(self._answered, self._is_held_off())
             heating = answer_at(self._answered, self._now()) is True
             self._house = replace(self._house, heating=heating)
             self._failed = True
@@ -1062,7 +1066,6 @@ class ZbdRuntime:
         self._house = replace(decision.state, heating=answer is Outcome.HEAT)
         self._valve_s, self._threshold, self._total_w = valve_s, threshold, total_w
         self._held_off, self._held_off_id = held_off, picked
-        self._state_only = None if picked in climates else picked
         self._answered, self._blind = answered, blind
         self._compare = compare
         self._snapshot = snapshot
@@ -1209,13 +1212,13 @@ class ZbdRuntime:
         """Home Assistant calls this inside the state write (VT's, for a zone's climate): the
         evaluation is only requested for the next turn of the event loop, never run inline. A
         call that comes after stop does nothing (``async_request_evaluation``). Of the entity that
-        holds the heating off a change of attributes alone asks for nothing."""
-        old, new = event.data["old_state"], event.data["new_state"]
-        if (
-            event.data["entity_id"] == self._state_only
-            and old is not None
-            and new is not None
-            and old.state == new.state
-        ):
-            return
+        holds the heating off a change of attributes alone asks for nothing, and where a hold
+        begins no debounce lets a "heat" stand."""
+        if event.data["entity_id"] == self._held_off_id:
+            old, new = event.data["old_state"], event.data["new_state"]
+            if old is not None and new is not None and old.state == new.state:
+                return
+            if new is not None and new.state == STATE_ON and not self._held_off.on:
+                self._hass.loop.call_soon(self.async_evaluate)
+                return
         self._hass.loop.call_soon(self.async_request_evaluation)

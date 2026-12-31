@@ -6352,6 +6352,32 @@ async def test_the_hold_stops_the_boiler_at_once_and_its_end_starts_it_again(hom
     assert (snap(runtime).held_off, snap(runtime).held_for_s) == (False, None)
 
 
+async def test_a_hold_does_not_wait_for_the_debounce(home: Home) -> None:
+    """A thermostat has just changed, so the next evaluation would come 5 s later: VT could ask
+    meanwhile and start the boiler."""
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD)
+    runtime.async_request_evaluation()
+    await home.settle()
+    await hold(home, "on")
+    assert_held(runtime, home)
+
+
+async def test_an_entity_that_flutters_brings_no_flood_of_evaluations(home: Home) -> None:
+    set_state(home.hass, HOLD, "off")
+    runtime = await house(home, True, settings=HELD)
+    await home.advance(DEBOUNCE_S + 1)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    for _ in range(20):
+        await hold(home, "on")
+        await hold(home, "off")
+    assert calls.calls <= 3  # a hold at once, its end at once, a hold again; then the debounce
+    assert runtime.command is False
+    await home.advance(30)
+    assert runtime.command is True
+
+
 async def test_without_an_entity_picked_nothing_holds(home: Home) -> None:
     set_state(home.hass, HOLD, "on")
     runtime = await house(home, True)
@@ -6427,15 +6453,18 @@ async def test_an_evaluation_that_judges_nothing_keeps_a_held_no_heat(
     assert home.boiler.is_on is False
 
 
-async def test_a_hold_in_a_blind_evaluation_ends_a_standing_heat(home: Home) -> None:
+@pytest.mark.parametrize("cause", [Cause.UNLINKED, Cause.FAILS])
+async def test_a_hold_that_begins_where_nothing_is_judged_ends_a_standing_heat(
+    home: Home, cause: Cause
+) -> None:
     set_state(home.hass, HOLD, "off")
     runtime = await house(home, True, settings=HELD, thresholds=False)
-    break_it(home, runtime, Cause.UNLINKED)
+    break_it(home, runtime, cause)
     await home.advance(30)
     assert runtime.command is True  # it stands while VT says the boiler runs
     await hold(home, "on")
-    await home.advance(DEBOUNCE_S + 1)
     assert runtime.command is False
+    assert home.boiler.is_on is False
     await hold(home, "off")
     await home.advance(30)
     assert runtime.command is False

@@ -3983,38 +3983,49 @@ def test_a_call_that_has_not_run_is_taken_back_once_no_start_holds(way: Way) -> 
     assert over(told(home, 3600.0, True, hall=zone(way, 0.0)))
 
 
-def test_a_relay_that_cycles_under_a_hold_keeps_one_reason() -> None:
-    """Five minutes on, five off: the call stands and "resting" would flip with every cycle."""
-    home = burning(floor=temp(1.0))
+@pytest.mark.parametrize("ran", [True, False], ids=["the boiler has run", "it has not"])
+@both_ways
+def test_a_relay_that_cycles_under_a_hold_keeps_one_reason(way: Way, ran: bool) -> None:
+    """Five minutes on, five off: "resting" or "not open" would come with every pause."""
+    home = burning(floor=zone(way, 1.0)) if ran else Home()
     for index in range(8):
         valve = "rest" if index % 2 else "open"
-        decision = told(home, 300.0 * (index + 1), True, floor=temp(1.0, valve))
+        decision = told(home, 300.0 * (index + 1), True, floor=zone(way, 1.0, valve))
         assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
-    assert decision.zones["floor"].member == "caller"
 
 
 @pytest.mark.parametrize(
     ("reason", "zones"),
     [
-        (HouseReason.NOT_OPEN, {"hall": temp(1.0, "shut")}),
-        (HouseReason.OPENING_UNKNOWN, {"hall": temp(1.0, "unknown")}),
         (HouseReason.BELOW_LIMIT, {"hall": temp(0.1)}),
+        (HouseReason.BELOW_LIMIT, {"hall": pct(0.1), "bath": pct(0.1, "shut")}),
         (HouseReason.NOTHING, {"hall": temp(-1.0)}),
         (HouseReason.NO_ZONE_DATA, {}),
     ],
 )
-def test_where_no_heat_would_come_the_reason_stays_its_own(
+def test_where_the_zones_need_too_little_the_reason_stays_its_own(
     reason: HouseReason, zones: dict[str, ZoneCall]
 ) -> None:
     held = told(Home(), 0.0, True, **zones)
     assert (held.outcome, held.reason) == (Outcome.IDLE, reason)
 
 
-def test_a_new_heat_vt_could_not_be_given_is_not_blamed_on_the_hold() -> None:
-    """VT has not taken the "no heat" yet: no heat would come without the hold either."""
+@pytest.mark.parametrize("valve", ["shut", "rest", "unknown"])
+@both_ways
+def test_where_the_zones_need_enough_the_hold_is_named_before_the_valve(
+    way: Way, valve: str
+) -> None:
+    """No valve would bring the heat, and the reason would flip with each relay's cycle."""
+    plain = once(hall=zone(way, 1.0, valve))
+    held = told(Home(), 0.0, True, hall=zone(way, 1.0, valve))
+    assert plain.reason in (HouseReason.NOT_OPEN, HouseReason.OPENING_UNKNOWN)
+    assert (held.outcome, held.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
+    assert but_for_the_heat(held) == but_for_the_heat(plain)
+
+
+def test_before_vt_has_taken_the_no_heat_the_hold_is_named_too() -> None:
     held = told(Home(), 0.0, True, False, False, hall=temp(1.0))
-    assert not heats(held)
-    assert held.reason is not HouseReason.HELD_OFF
+    assert (held.outcome, held.reason) == (Outcome.IDLE, HouseReason.HELD_OFF)
 
 
 @pytest.mark.parametrize("wrong", [False, None, 1, 0, "on", "true", math.nan], ids=repr)
