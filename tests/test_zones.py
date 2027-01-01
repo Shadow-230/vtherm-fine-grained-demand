@@ -1073,6 +1073,7 @@ def test_a_raw_zone_has_exactly_the_planned_fields() -> None:
         "cycle_min",
         "device_active",
         "underlyings_unknown",
+        "climates_off",
         "safety_delay_min",
         "config_read",
         "thermostat_type",
