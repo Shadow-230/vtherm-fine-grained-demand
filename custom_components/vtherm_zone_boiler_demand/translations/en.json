@@ -312,6 +312,7 @@
               "held_open": "Its valve is open, but not at its request: does not count",
               "no_power": "Needs heat, but the power threshold or its own power is missing in VT: its watts do not count",
               "closed": "Needs heat, but its valve is closed",
+              "head_off": "Needs heat, but its radiator head (or other heating device) is switched off",
               "opening_unknown": "Needs heat; not known whether its valve is open",
               "warm": "Warm enough, does not call",
               "quiet": "Needs no heat",
@@ -535,7 +536,7 @@
     },
     "zone_never_open": {
       "title": "Zone {zone} asks for heat, but its valve or relay does not work long enough",
-      "description": "Zone {zone} has asked for heat for a long time, but its valve is open or its relay on too briefly for the boiler to heat it. With a relay, for a radiator as for a floor, set the zone's cycle in Versatile Thermostat to 30 minutes: the relay must stay on for longer than “Activation delay” there. With a valve, check its opening threshold in Versatile Thermostat."
+      "description": "Zone {zone} has asked for heat for a long time, but its valve is open or its relay on too briefly for the boiler to heat it. With a relay, for a radiator as for a floor, set the zone's cycle in Versatile Thermostat to 30 minutes: the relay must stay on for longer than “Activation delay” there. With a valve, check its opening threshold in Versatile Thermostat. With a radiator head, check that it is switched on."
     },
     "zone_no_rule": {
       "title": "Zone {zone} can never call the boiler",

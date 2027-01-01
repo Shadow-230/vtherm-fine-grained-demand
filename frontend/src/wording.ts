@@ -55,6 +55,8 @@ export interface HouseCard {
     counted: string[];
     total: number;
     closed: string[];
+    /** Zones whose radiator heads are all switched off. */
+    headOff: string[];
     openingUnknown: string[];
     heldOpen: string[];
     /** Zones whose thermometer is silent. */
@@ -89,6 +91,7 @@ const ROLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   quiet: ["pause", "idle"],
   no_way: ["warning", "warning"],
   closed: ["warning", "warning"],
+  head_off: ["warning", "warning"],
   opening_unknown: ["warning", "warning"],
   unsure: ["warning", "warning"],
   no_percent: ["warning", "warning"],
@@ -209,6 +212,7 @@ function listsOf(zones: readonly ZoneRow[]) {
   return {
     counted: countedZones(zones),
     closed: by("closed"),
+    headOff: by("head_off"),
     openingUnknown: by("opening_unknown"),
     heldOpen: by("held_open"),
     silent: by("unsure"),
@@ -246,6 +250,14 @@ function onlyNotAlone(zones: readonly ZoneRow[]): boolean {
   return asking.length === 1 && asking[0]?.may_call === false;
 }
 
+/** Only switched-off radiator heads keep the boiler from a start: no call runs, and of the zones that need
+ * heat each one is open and counts, if for too little, or has its heads off; and there is one of these. */
+function onlyHeadsOff(zones: readonly ZoneRow[]): boolean {
+  if (zones.some((zone) => zone.member !== null)) return false;
+  const missing = zones.filter((zone) => zone.state === "asks" && zone.role !== "adds");
+  return missing.length > 0 && missing.every((zone) => zone.role === "head_off");
+}
+
 /** `unreadable`: some zone has no say: it cannot be read, its thermometer is silent, no way of calling
  * is chosen for it, or by power what it asks for is not known or starts nothing. */
 function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; why: string } {
@@ -280,6 +292,9 @@ function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; wh
     if ((reason === "below_limit" || reason === "not_alone" || reason === "too_short" || reason === "not_open") && onlyNotAlone(view.zones)) {
       [icon, tone] = ["warning", "warning"];
       why = t("dashboard.house.why.only_not_alone");
+    } else if (reason === "not_open" && onlyHeadsOff(view.zones)) {
+      [icon, tone] = ["warning", "warning"];
+      why = t("dashboard.house.why.heads_off");
     }
     return { head: say(icon, tone, t("dashboard.house.head.not_called")), why };
   }
@@ -451,6 +466,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             }),
             total: view.zones.length,
             closed: lists.closed.map((zone) => zone.title),
+            headOff: lists.headOff.map((zone) => zone.title),
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
             heldOpen: lists.heldOpen.map((zone) => zone.title),
             silent: lists.silent.map((zone) => zone.title),

@@ -77,6 +77,7 @@ const RICH: Raw = {
     living(),
     bedroom({ may_call: false }),
     warm({ role: "closed", state: "asks" }),
+    warm({ id: "g", title: "G", role: "head_off", state: "asks" }),
     warm({ id: "a", title: "A", role: "opening_unknown", state: "asks" }),
     warm({ id: "b", title: "B", role: "held_open" }),
     warm({ id: "c", title: "C", role: "unsure", state: null }),
@@ -166,6 +167,36 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
         const card = house({ ...BELOW, zones }, language);
         expect(card.why).toBe(sentence("below_limit", language));
         expect(card.head.tone).toBe("idle");
+      }
+    });
+  });
+
+  describe("the head says that the radiator heads are switched off", () => {
+    const HEADS_OFF: Words = {
+      en: "Zones need heat, but their radiator heads (or other heating devices) are switched off",
+      pl: "Strefy potrzebują ciepła, ale ich głowice (lub inne urządzenia grzewcze) są wyłączone",
+    };
+    const off = (patch: Raw = {}) => warm({ id: "off", title: "Off", role: "head_off", state: "asks", ...patch });
+
+    it("where that is so of every zone that needs heat, or an open one beside them needs too little, as a warning", () => {
+      const little = warm({ id: "little", state: "asks", role: "adds", fill: 0.3 });
+      for (const zones of [[off()], [off(), off({ id: "two" }), warm()], [off(), little]]) {
+        const card = house({ ...BELOW, reason: "not_open", zones }, language);
+        expect(card.why).toBe(say(HEADS_OFF));
+        expect(card.head).toEqual({ icon: "warning", tone: "warning", text: say(HEAD["not_called"] as Words) });
+      }
+    });
+
+    it("not where another zone only waits for its valve, in a call, where none needs heat, nor under another reason", () => {
+      const waiting = warm({ id: "waiting", state: "asks", role: "closed" });
+      const adds = warm({ id: "adds", state: "asks", role: "adds", fill: 0.3 });
+      const calls = warm({ id: "calls", state: "asks", role: "calls", fill: 2 });
+      const joined = warm({ id: "joined", member: "joined", role: "adds" });
+      for (const zones of [[off(), waiting], [waiting], [adds], [off(), calls], [off(), joined], [off({ member: "caller" })], [off({ state: "none" })], []]) {
+        expect(house({ ...BELOW, reason: "not_open", zones }, language).why).toBe(sentence("not_open", language));
+      }
+      for (const reason of ["below_limit", "too_short", "held_off", "opening_unknown"]) {
+        expect(house({ ...BELOW, reason, zones: [off()] }, language).why).toBe(sentence(reason, language));
       }
     });
   });
@@ -679,8 +710,9 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
   it("puts each zone that is in no call and adds nothing in the list of its role", () => {
     expect(of(RICH)).toEqual({
       counted: ["Bedroom (240\u00a0W)", `Living room (${LIVING})`],
-      total: 10,
+      total: 11,
       closed: ["Hall"],
+      headOff: ["G"],
       openingUnknown: ["A"],
       heldOpen: ["B"],
       silent: ["C"],
@@ -706,14 +738,14 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
   });
 
   it("a zone whose water has no way through counts nowhere, however much it asks for; one of the call counts", () => {
-    const lists = { closed: "closed", opening_unknown: "openingUnknown", held_open: "heldOpen", unsure: "silent", no_way: "noWay", no_percent: "noPercent", no_power: "noPower", unreadable: "unreadable" } as const;
+    const lists = { closed: "closed", head_off: "headOff", opening_unknown: "openingUnknown", held_open: "heldOpen", unsure: "silent", no_way: "noWay", no_percent: "noPercent", no_power: "noPower", unreadable: "unreadable" } as const;
     for (const [role, name] of Object.entries(lists)) {
       const zones = [warm({ role, fill: 2, state: "asks" })];
       expect(of({ zones })?.[name], role).toEqual(["Hall"]);
       expect(of({ zones })?.counted, role).toEqual([]);
       // in the call it counts, but not by power behind a shut valve: its watts are not in the sum
       const member = of({ zones: [{ ...zones[0], member: "joined" }] });
-      const shut = role === "closed" || role === "opening_unknown";
+      const shut = role === "closed" || role === "head_off" || role === "opening_unknown";
       expect(member?.[name], role).toHaveLength(shut ? 1 : 0);
       expect(member?.counted, role).toHaveLength(shut ? 0 : 1);
     }

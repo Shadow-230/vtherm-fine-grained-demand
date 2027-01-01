@@ -243,6 +243,7 @@ def test_the_reasons_and_the_roles_are_exactly_the_contracts() -> None:
         "adds",
         "held_open",
         "closed",
+        "head_off",
         "opening_unknown",
         "warm",
         "quiet",
@@ -256,6 +257,7 @@ def test_the_reasons_and_the_roles_are_exactly_the_contracts() -> None:
 def test_what_is_not_given_has_its_careful_value() -> None:
     call = ZoneCall(result(), ZoneSettings())
     assert (call.weight, call.has_percent, call.power_w) == (1.0, True, None)
+    assert call.heads_off is False
     given = HouseInput({"hall": call})
     assert (given.boiler_on, given.off_taken, given.threshold_w) == (None, True, None)
     assert given.held_off is False
@@ -3078,6 +3080,54 @@ def test_every_role_outside_a_call(role: Role, call: ZoneCall) -> None:
         assert (share.own_limit is None) is never
     else:
         assert (share.own_limit is None) is (call.settings.way is None)
+
+
+@pytest.mark.parametrize("call", [temp(1.0, "shut"), pct(1.0, "shut")], ids=["A", "B"])
+def test_a_shut_zone_whose_heads_are_switched_off_says_so(call: ZoneCall) -> None:
+    decision = once(hall=replace(call, heads_off=True))
+    assert decision.zones["hall"].role is Role.HEAD_OFF
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NOT_OPEN)
+    for other in (False, None, 1, "off"):  # negative: only True says it
+        odd = replace(call, heads_off=other)  # type: ignore[arg-type]
+        assert once(hall=odd).zones["hall"].role is Role.CLOSED
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        temp(1.0),
+        pct(1.0),
+        temp(1.0, "unknown"),
+        temp(-1.0, "shut"),
+        pct(0.0, "shut"),
+        temp(1.0, "held"),
+        temp(1.0, "shut", blocked=Block.ZONE_OFF),
+        temp(1.0, **SILENT),
+        zone(None, 1.0, "shut"),
+        pct(None, has_percent=False),
+        watts(0.6, None, "shut"),
+    ],
+)
+def test_switched_off_heads_are_named_only_where_a_zone_needs_heat_behind_a_shut_valve(
+    call: ZoneCall,
+) -> None:
+    assert once(hall=replace(call, heads_off=True)) == once(hall=call)
+
+
+@pytest.mark.parametrize("bath", [temp(1.0), temp(0.1, "shut"), pct(0.3)], ids=["A", "shut", "B"])
+def test_switched_off_heads_change_a_role_and_never_the_decision(bath: ZoneCall) -> None:
+    plain = once(hall=temp(1.0, "shut"), bath=bath)
+    off = once(hall=replace(temp(1.0, "shut"), heads_off=True), bath=bath)
+    assert off.zones["hall"].role is Role.HEAD_OFF
+    hall = replace(off.zones["hall"], role=Role.CLOSED)
+    assert replace(off, zones={**off.zones, "hall": hall}) == plain
+
+
+def test_a_zone_by_power_whose_heads_go_off_in_the_call_says_so() -> None:
+    home = burning(P, T, hall=asks(350.0), study=asks(350.0))
+    off = replace(asks(350.0, "shut"), heads_off=True)
+    share = home.at(240.0, True, False, hall=off, study=asks(350.0)).zones["hall"]
+    assert (share.member, share.holds, share.role) == ("caller", False, Role.HEAD_OFF)
 
 
 def test_a_zone_in_the_call_has_its_role_in_it_though_it_is_warm() -> None:

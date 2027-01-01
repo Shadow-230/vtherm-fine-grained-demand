@@ -149,8 +149,8 @@ describe.each(LANGUAGES)("what counts, from the plugin's answer (%s)", (language
     expect(kinds(result)).toEqual([["full", 2]]);
   });
 
-  it("a zone that asks and adds nothing does not count: closed, with no way chosen, with a request not known", () => {
-    for (const role of ["closed", "no_way", "no_percent"]) {
+  it("a zone that asks and adds nothing does not count: closed, its head switched off, with no way chosen, with a request not known", () => {
+    for (const role of ["closed", "head_off", "no_way", "no_percent"]) {
       const shown = viewShown([{ id: "a", state: "asks", role }]);
       expect(kinds(card(shown, [thermostat("a", "heating")], language)), role).toEqual([["none", 1]]);
     }

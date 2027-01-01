@@ -43,7 +43,7 @@ const LIST: readonly string[] = [
   "defer-not-readable",
 ];
 
-const ROLES = ["calls", "adds", "held_open", "closed", "opening_unknown", "warm", "quiet", "unsure", "no_percent", "no_power", "unreadable", "no_way"];
+const ROLES = ["calls", "adds", "held_open", "closed", "head_off", "opening_unknown", "warm", "quiet", "unsure", "no_percent", "no_power", "unreadable", "no_way"];
 
 describe("the shared answers are described", () => {
   it("each file has its line in the README, and each line its file", () => {
@@ -297,6 +297,7 @@ describe("what the panel says of each shared answer", () => {
       counted: ["Bedroom (90\u00a0W)", "Attic (0.8\u00a0°C missing)"],
       total: 11,
       closed: ["Kitchen"],
+      headOff: [],
       openingUnknown: ["Nursery"],
       heldOpen: ["Hallway"],
       silent: ["Study"],
