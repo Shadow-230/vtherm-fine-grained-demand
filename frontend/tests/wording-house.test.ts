@@ -173,22 +173,26 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
 
   describe("the head says that the radiator heads are switched off", () => {
     const HEADS_OFF: Words = {
-      en: "Zones need heat, but their radiator heads are switched off",
-      pl: "Strefy potrzebują ciepła, ale ich głowice są wyłączone",
+      en: "Zones need heat, but their radiator heads (or other heating devices) are switched off",
+      pl: "Strefy potrzebują ciepła, ale ich głowice (lub inne urządzenia grzewcze) są wyłączone",
     };
     const off = (patch: Raw = {}) => warm({ id: "off", title: "Off", role: "head_off", state: "asks", ...patch });
 
-    it("where that is so of every zone that needs heat, as a warning", () => {
-      for (const zones of [[off()], [off(), off({ id: "two" }), warm()]]) {
+    it("where that is so of every zone that needs heat, or an open one beside them needs too little, as a warning", () => {
+      const little = warm({ id: "little", state: "asks", role: "adds", fill: 0.3 });
+      for (const zones of [[off()], [off(), off({ id: "two" }), warm()], [off(), little]]) {
         const card = house({ ...BELOW, reason: "not_open", zones }, language);
         expect(card.why).toBe(say(HEADS_OFF));
         expect(card.head).toEqual({ icon: "warning", tone: "warning", text: say(HEAD["not_called"] as Words) });
       }
     });
 
-    it("not where another zone only waits for its valve, where none needs heat, nor under another reason", () => {
-      const waiting = warm({ state: "asks", role: "closed" });
-      for (const zones of [[off(), waiting], [waiting], [off({ state: "none" })], []]) {
+    it("not where another zone only waits for its valve, in a call, where none needs heat, nor under another reason", () => {
+      const waiting = warm({ id: "waiting", state: "asks", role: "closed" });
+      const adds = warm({ id: "adds", state: "asks", role: "adds", fill: 0.3 });
+      const calls = warm({ id: "calls", state: "asks", role: "calls", fill: 2 });
+      const joined = warm({ id: "joined", member: "joined", role: "adds" });
+      for (const zones of [[off(), waiting], [waiting], [adds], [off(), calls], [off(), joined], [off({ member: "caller" })], [off({ state: "none" })], []]) {
         expect(house({ ...BELOW, reason: "not_open", zones }, language).why).toBe(sentence("not_open", language));
       }
       for (const reason of ["below_limit", "too_short", "held_off", "opening_unknown"]) {

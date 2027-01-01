@@ -30,7 +30,7 @@
         "defer_other": "Wtyczka czeka, aż znowu będzie mogła ocenić",
         "unknown": "Ta strona nie zna powodu",
         "only_not_alone": "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła",
-        "heads_off": "Strefy potrzebują ciepła, ale ich głowice są wyłączone"
+        "heads_off": "Strefy potrzebują ciepła, ale ich głowice (lub inne urządzenia grzewcze) są wyłączone"
       },
       "control": {
         "active": "Versatile Thermostat słucha tej wtyczki",
@@ -59,7 +59,7 @@
       "zones": {
         "counted": "Strefy, które się liczą: {n} z {m}",
         "closed": "Potrzebują ciepła, ale są zamknięte",
-        "head_off": "Potrzebują ciepła, ale ich głowice są wyłączone",
+        "head_off": "Potrzebują ciepła, ale ich głowice (lub inne urządzenia grzewcze) są wyłączone",
         "opening_unknown": "Potrzebują ciepła, ale nie wiadomo, czy są otwarte",
         "unreadable": "Nie da się odczytać",
         "not_checked": "Strefy teraz niesprawdzone",
@@ -205,7 +205,7 @@
         "alone": "sama od {limit}",
         "status": {
           "closed": "zawór zamknięty",
-          "head_off": "głowica wyłączona",
+          "head_off": "głowica lub urządzenie wyłączone",
           "opening_unknown": "nie wiadomo, czy otwarta",
           "held_open": "zawór otwarty, ale nie prosi",
           "unsure": "termometr milczy",

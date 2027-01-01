@@ -137,6 +137,17 @@ describe("both widgets take the host's whole props, twice, and draw", () => {
 });
 
 describe("the house widget", () => {
+  it.each([
+    ["en", "Need heat, but their radiator heads (or other heating devices) are switched off: Kitchen", "Need heat, but are closed"],
+    ["pl", "Potrzebują ciepła, ale ich głowice (lub inne urządzenia grzewcze) są wyłączone: Kitchen", "Potrzebują ciepła, ale są zamknięte"],
+  ] as const)("names the zones whose radiator heads are switched off in a line of their own (%s)", async (language, line, closed) => {
+    const zones = (answerOf("heat-together")["zones"] as Answer[]).map((one) => (one["role"] === "closed" ? { ...one, role: "head_off" } : one));
+    const { hass } = pluginAnswering(whole("heat-together", { zones }));
+    const text = drawn(await show(HOUSE_TAG, houseProps(hass, { language })));
+    expect(text).toContain(line);
+    expect(text).not.toContain(closed);
+  });
+
   it("asks the plugin once when it is shown, with the command and nothing else, and draws the answer (English)", async () => {
     const { hass, asked } = pluginAnswering(whole("heat-together"));
     const element = await show(HOUSE_TAG, houseProps(hass));

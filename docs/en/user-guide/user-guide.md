@@ -365,8 +365,8 @@ gives no answer, and the pump's overrun after the last valve has shut.
 
 A relay that is not loaded yet when Home Assistant starts reads as closed. A valve or an underlying
 climate that is not loaded yet reads as unknown, and its zone does not count until VT reports it. A
-zone whose radiator heads are all switched off counts as closed, whatever their valves report, and its
-tile says that the head is switched off. One thermostat with two heads, one of them switched off by hand
+zone whose radiator heads are all switched off counts as closed, whatever their valves report; while it
+needs heat, its tile says that the head is switched off. One thermostat with two heads, one of them switched off by hand
 with its valve left open, may count as open.
 
 ### 4.4 After a restart

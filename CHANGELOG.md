@@ -16,7 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **A zone whose radiator head is switched off says so.** The zone's tile, the house tile and the page
+- **A zone that needs heat with its radiator head switched off says so.** The zone's tile, the house tile and the page
   "Overview" name the head, also where its valve still reports open. Before: "Needs heat, but its valve
   is closed". What the plugin decides does not change: such a zone did not call the boiler, and does not.
 - **With Versatile Thermostat 14 the line "Heating now" on the house tile,** shown while the plugin does not

@@ -375,7 +375,8 @@ zaworu.
 Przekaźnik, który nie jest jeszcze załadowany przy starcie Home Assistanta, jest odczytywany jako
 zamknięty. Zawór albo sterowany klimatyzator, który nie jest jeszcze załadowany, ma stan nieznany, a
 jego strefa nie liczy się, dopóki VT go nie zgłosi. Strefa, której wszystkie głowice są wyłączone,
-liczy się jako zamknięta, cokolwiek zgłaszają ich zawory, a jej kafelek mówi, że głowica jest wyłączona.
+liczy się jako zamknięta, cokolwiek zgłaszają ich zawory; gdy potrzebuje ciepła, jej kafelek mówi, że
+głowica jest wyłączona.
 Jeden termostat z dwiema głowicami, z których jedną wyłączono ręcznie, zostawiając jej zawór otwarty,
 może liczyć się jako otwarty.
 

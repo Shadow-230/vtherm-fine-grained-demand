@@ -250,10 +250,12 @@ function onlyNotAlone(zones: readonly ZoneRow[]): boolean {
   return asking.length === 1 && asking[0]?.may_call === false;
 }
 
-/** Every zone that needs heat has its radiator heads switched off, and there is one. */
+/** Only switched-off radiator heads keep the boiler from a start: no call runs, and of the zones that need
+ * heat each one is open and counts, if for too little, or has its heads off; and there is one of these. */
 function onlyHeadsOff(zones: readonly ZoneRow[]): boolean {
-  const asking = zones.filter((zone) => zone.state === "asks");
-  return asking.length > 0 && asking.every((zone) => zone.role === "head_off");
+  if (zones.some((zone) => zone.member !== null)) return false;
+  const missing = zones.filter((zone) => zone.state === "asks" && zone.role !== "adds");
+  return missing.length > 0 && missing.every((zone) => zone.role === "head_off");
 }
 
 /** `unreadable`: some zone has no say: it cannot be read, its thermometer is silent, no way of calling

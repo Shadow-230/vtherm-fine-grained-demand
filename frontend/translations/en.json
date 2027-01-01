@@ -30,7 +30,7 @@
         "defer_other": "The plugin waits until it can judge again",
         "unknown": "The reason is not known to this page",
         "only_not_alone": "Only one zone needs heat, and it may not call the boiler alone",
-        "heads_off": "Zones need heat, but their radiator heads are switched off"
+        "heads_off": "Zones need heat, but their radiator heads (or other heating devices) are switched off"
       },
       "control": {
         "active": "Versatile Thermostat follows this plugin",
@@ -59,7 +59,7 @@
       "zones": {
         "counted": "Zones that count: {n} of {m}",
         "closed": "Need heat, but are closed",
-        "head_off": "Need heat, but their radiator heads are switched off",
+        "head_off": "Need heat, but their radiator heads (or other heating devices) are switched off",
         "opening_unknown": "Need heat, but it is not known whether they are open",
         "unreadable": "Cannot be read",
         "not_checked": "Zones not checked now",
@@ -205,7 +205,7 @@
         "alone": "alone from {limit}",
         "status": {
           "closed": "valve closed",
-          "head_off": "head switched off",
+          "head_off": "head or device switched off",
           "opening_unknown": "not known if open",
           "held_open": "valve open, but not asking",
           "unsure": "thermometer silent",
