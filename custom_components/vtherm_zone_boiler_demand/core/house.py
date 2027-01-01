@@ -146,6 +146,8 @@ class Role(StrEnum):
     """By power, and has a request, but without its power or VT's threshold it fills nothing."""
     CLOSED = "closed"
     """Has a value, but its valve is shut."""
+    HEAD_OFF = "head_off"
+    """Has a value, but its heads are all switched off, whatever their valves report."""
     OPENING_UNKNOWN = "opening_unknown"
     """Has a value, its opening unknown."""
     WARM = "warm"
@@ -197,6 +199,8 @@ class ZoneCall:
     """False: VT gives no percentage for this thermostat."""
     power_w: float | None = None
     """Its emitter's power in watts, as VT gives it."""
+    heads_off: bool = False
+    """Its heads are all switched off: only for its role, the decision goes by ``result``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -532,7 +536,9 @@ def _role(zone: _Judged, caller: bool | None) -> Role:
         return Role.ADDS
     if zone.value is None:
         return Role.WARM if by_temperature else Role.QUIET
-    return Role.CLOSED if result.opening_known else Role.OPENING_UNKNOWN
+    if not result.opening_known:
+        return Role.OPENING_UNKNOWN
+    return Role.HEAD_OFF if zone.call.heads_off is True else Role.CLOSED
 
 
 def _defer(reason: HouseReason) -> Decision:

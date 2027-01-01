@@ -248,7 +248,7 @@ describe("zoneCounts, whether a zone counts now", () => {
   });
 
   it("a zone that is closed or cannot be judged does not count, however much it asks for", () => {
-    for (const role of ["closed", "held_open", "opening_unknown", "no_power", "unreadable", "warm"]) {
+    for (const role of ["closed", "head_off", "held_open", "opening_unknown", "no_power", "unreadable", "warm"]) {
       expect(counts({ role, fill: 2 }), role).toBe(false);
       expect(counts({ role, way: "percent", fill: null, asked_w: 900 }), role).toBe(false);
     }

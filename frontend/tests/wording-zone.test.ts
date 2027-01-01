@@ -42,6 +42,14 @@ const HEADS: Record<string, readonly [string, string, Words]> = {
     { en: "Its way of calling is not chosen: does not call the boiler", pl: "Nie wybrano jej mechanizmu: nie woła kotła" },
   ],
   closed: ["warning", "warning", { en: "Needs heat, but its valve is closed", pl: "Potrzebuje ciepła, ale jej zawór jest zamknięty" }],
+  head_off: [
+    "warning",
+    "warning",
+    {
+      en: "Needs heat, but its radiator head (or other heating device) is switched off",
+      pl: "Potrzebuje ciepła, ale jej głowica (lub inne urządzenie grzewcze) jest wyłączona",
+    },
+  ],
   opening_unknown: [
     "warning",
     "warning",

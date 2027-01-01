@@ -364,9 +364,10 @@ covered either: a pump run by hot water, frost protection or a hand, VT's thresh
 gives no answer, and the pump's overrun after the last valve has shut.
 
 A relay that is not loaded yet when Home Assistant starts reads as closed. A valve or an underlying
-climate that is not loaded yet reads as unknown, and its zone does not count until VT reports it. One
-thermostat with two heads, one of them switched off by hand with its valve left open, may count as
-open.
+climate that is not loaded yet reads as unknown, and its zone does not count until VT reports it. A
+zone whose radiator heads are all switched off counts as closed, whatever their valves report, and its
+tile says that the head is switched off. One thermostat with two heads, one of them switched off by hand
+with its valve left open, may count as open.
 
 ### 4.4 After a restart
 
@@ -712,7 +713,7 @@ While one of the last four lasts, the plugin leaves the zone out of the boiler c
   long time (a tenth of its full power or more), but its valve or relay was never open long enough for the
   boiler to heat it. With a relay, set the zone's cycle in VT to 30 minutes, for a radiator as for a
   floor: the relay must stay on for longer than "Activation delay". With a valve, check its opening
-  threshold in VT.
+  threshold in VT. With a radiator head, check that it is switched on.
 - "Zone ... can never call the boiler": the zone is on, but VT gives no request for heat from it.
   Check the thermostat and its devices in VT.
 
@@ -843,8 +844,8 @@ why:
 
 - "Way of calling": "By temperature", "By power" or "Not chosen".
 - "In the boiler call": for example "Calls the boiler", "Counts together with
-  the other zones", "Needs heat, but its valve is closed", "Its valve is open, but not at its
-  request: does not count", "Warm enough, does not call". "Needs heat, but the power threshold or its own
+  the other zones", "Needs heat, but its valve is closed", "Needs heat, but its radiator head (or other
+  heating device) is switched off", "Its valve is open, but not at its request: does not count", "Warm enough, does not call". "Needs heat, but the power threshold or its own
   power is missing in VT: its watts do not count" is said of a zone by power.
 - By temperature: "Own limit (below the setpoint)" (this far below, it calls alone) and "Left until it has
   had enough".
@@ -1190,8 +1191,8 @@ entities:
   delay. After that, look in VT's log, at the command and at the keep-alive
   ([5](#5-the-link-with-versatile-thermostat)).
 - **A cold zone does not start the boiler.** Its sensor "Zone … request" says why: "Way of calling",
-  "In the boiler call", its own limit or its watts. Check that its valve is open long enough, that it
-  may call alone, and that the "Activation delay" is not 0 or too long. A relay on too briefly never
+  "In the boiler call", its own limit or its watts. Check that its radiator head is switched on, that its
+  valve is open long enough, that it may call alone, and that the "Activation delay" is not 0 or too long. A relay on too briefly never
   starts it: set a cycle of 30 minutes ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
 - **A zone by power does not start the boiler.** Check that VT's power threshold is not 0 and that the
   zone has a "Device power". If its power is smaller than the threshold, give it "Alone from"

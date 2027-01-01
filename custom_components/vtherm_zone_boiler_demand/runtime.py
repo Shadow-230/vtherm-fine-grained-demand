@@ -999,7 +999,12 @@ class ZbdRuntime:
             result = step_zone(before, reading.given, params, clock)
             chosen = settings.zone_of(uid)
             calls[uid] = ZoneCall(
-                result, chosen, weight_of[uid], zone.has_percent is not False, zone.power_w
+                result,
+                chosen,
+                weight_of[uid],
+                has_percent=zone.has_percent is not False,
+                power_w=zone.power_w,
+                heads_off=reading.heads_off,
             )
             checked = self._rogue.get(uid, RogueState())
             if chosen.may_call:

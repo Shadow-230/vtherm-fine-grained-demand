@@ -715,7 +715,7 @@ async def test_the_marks_follow_state_part_and_membership_by_the_zones_id(house:
     assert marked(runtime, with_shares({**both, "z1": outside}))[0]["z1"] == "full_uncounted"
     joined = replace(asking, part=0.0, member="joined")
     assert marked(runtime, with_shares({**both, "z1": joined}))[0]["z1"] == "full"
-    for role in (Role.CLOSED, Role.OPENING_UNKNOWN):  # by power, its valve shut
+    for role in (Role.CLOSED, Role.HEAD_OFF, Role.OPENING_UNKNOWN):  # by power, its valve shut
         paused = replace(joined, role=role)
         assert marked(runtime, with_shares({**both, "z1": paused}))[0]["z1"] == "full_uncounted"
     missing = marked(runtime, with_shares({"z1": asking}))[0]

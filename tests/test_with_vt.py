@@ -1571,6 +1571,7 @@ async def test_a_head_that_is_off_is_closed_whatever_the_valve_reports(world: Wo
     await world.advance(900)
     assert [str(u.observed_hvac_mode) for u in vt_view(world).underlying_diagnostics] == ["off"]
     assert world.zone(ZONE_T).reading.given.opening is False
+    assert world.zone(ZONE_T).reading.heads_off is True
     assert runtime.command is False
     assert world.state(BOILER) == "off"
 
@@ -1586,6 +1587,7 @@ async def test_a_head_that_is_off_is_closed_also_where_vt_calls_it_active_by_its
     assert vt_view(world).is_device_active is True
     assert world.zone(ZONE_T).problem is None  # known and closed, not unknown
     assert world.zone(ZONE_T).reading.given.opening is False
+    assert world.zone(ZONE_T).reading.heads_off is True
     assert runtime.command is False
     assert world.state(BOILER) == "off"
     world.trv(mode="heat", action="idle", opening=100)

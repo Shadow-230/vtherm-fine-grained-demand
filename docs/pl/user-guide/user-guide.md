@@ -374,8 +374,10 @@ zaworu.
 
 Przekaźnik, który nie jest jeszcze załadowany przy starcie Home Assistanta, jest odczytywany jako
 zamknięty. Zawór albo sterowany klimatyzator, który nie jest jeszcze załadowany, ma stan nieznany, a
-jego strefa nie liczy się, dopóki VT go nie zgłosi. Jeden termostat z dwiema głowicami, z których
-jedną wyłączono ręcznie, zostawiając jej zawór otwarty, może liczyć się jako otwarty.
+jego strefa nie liczy się, dopóki VT go nie zgłosi. Strefa, której wszystkie głowice są wyłączone,
+liczy się jako zamknięta, cokolwiek zgłaszają ich zawory, a jej kafelek mówi, że głowica jest wyłączona.
+Jeden termostat z dwiema głowicami, z których jedną wyłączono ręcznie, zostawiając jej zawór otwarty,
+może liczyć się jako otwarty.
 
 ### 4.4 Po restarcie
 
@@ -730,7 +732,7 @@ Dopóki trwa któraś z czterech ostatnich, wtyczka pomija strefę w wezwaniu ko
   (o jedną dziesiątą pełnej mocy lub więcej), ale jej zawór lub przekaźnik nigdy nie był otwarty na tyle długo, by kocioł ją
   ogrzał. Przy przekaźniku ustaw strefie w VT cykl 30 minut, przy grzejniku tak samo jak przy
   podłogówce: przekaźnik musi być włączony dłużej, niż wynosi „Opóźnienie załączenia”. Przy zaworze
-  sprawdź jego próg otwarcia w VT.
+  sprawdź jego próg otwarcia w VT. Przy głowicy sprawdź, czy jest włączona.
 - „Strefa ... nigdy nie zawoła kotła”: strefa jest włączona, ale VT nie podaje jej prośby o ciepło.
   Sprawdź termostat i jego urządzenia w VT.
 
@@ -866,8 +868,9 @@ strefa jest znów liczona. Atrybuty mówią, dlaczego:
 
 - „Mechanizm”: „według temperatury”, „według mocy” albo „Nie wybrano”.
 - „Udział w wezwaniu kotła”: na przykład „Woła kocioł”, „Liczy się razem z
-  innymi strefami”, „Potrzebuje ciepła, ale jej zawór jest zamknięty”, „Jej zawór jest otwarty, ale
-  nie na jej prośbę: nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale w VT brakuje progu
+  innymi strefami”, „Potrzebuje ciepła, ale jej zawór jest zamknięty”, „Potrzebuje ciepła, ale jej
+  głowica (lub inne urządzenie grzewcze) jest wyłączona”, „Jej zawór jest otwarty, ale nie na jej prośbę:
+  nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale w VT brakuje progu
   mocy albo jej mocy: jej waty się nie liczą” dotyczy strefy według mocy.
 - Według temperatury: „Własny próg (poniżej nastawy)” (przy takim braku woła sama) i „Ile zostało, aż będzie miała
   dość”.
@@ -1211,8 +1214,8 @@ entities:
   zajrzyj do dziennika VT, do polecenia i do podtrzymania
   ([5](#5-połączenie-z-versatile-thermostat)).
 - **Zimna strefa nie uruchamia kotła.** Powód podaje jej czujnik „Prośba strefy …”: „Mechanizm”,
-  „Udział w wezwaniu kotła”, jej własny próg albo waty. Sprawdź, czy jej zawór jest otwarty dość długo,
-  czy może wołać sama i czy „Opóźnienie załączenia” nie wynosi 0 albo nie jest za długie. Przekaźnik
+  „Udział w wezwaniu kotła”, jej własny próg albo waty. Sprawdź, czy jej głowica jest włączona, czy jej
+  zawór jest otwarty dość długo, czy może wołać sama i czy „Opóźnienie załączenia” nie wynosi 0 albo nie jest za długie. Przekaźnik
   włączony za krótko nigdy go nie uruchomi: ustaw cykl 30 minut
   ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 - **Strefa według mocy nie uruchamia kotła.** Sprawdź, czy próg mocy w VT nie wynosi 0 i czy strefa ma

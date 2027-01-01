@@ -562,6 +562,15 @@ def _no_climate_on(runtime: object) -> bool:
     )
 
 
+def _climates_off(runtime: object) -> bool:
+    """``_no_climate_on`` for saying why a zone is shut: it never changes what is read of it."""
+    try:
+        return _no_climate_on(runtime)
+    except Exception:
+        _LOGGER.debug("Could not read whether a zone's climates are off", exc_info=True)
+        return False
+
+
 def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> ZoneRaw:
     """What can be read of a zone at ``now`` (an aware UTC datetime); never raises. Without a
     link, nothing (``linked`` False)."""
@@ -621,6 +630,7 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
         cycle_min=needed("its cycle", lambda: _attr(runtime, "cycle_min")),
         device_active=device_active,
         underlyings_unknown=underlyings_unknown,
+        climates_off=_climates_off(runtime),
         safety_delay_min=infos.get(SAFETY_DELAY_KEY) if infos is not None else None,
         config_read=infos is not None,
         thermostat_type=infos.get(TYPE_KEY) if infos is not None else None,

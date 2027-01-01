@@ -312,6 +312,7 @@
               "held_open": "Jej zawór jest otwarty, ale nie na jej prośbę: nie liczy się",
               "no_power": "Potrzebuje ciepła, ale w VT brakuje progu mocy albo jej mocy: jej waty się nie liczą",
               "closed": "Potrzebuje ciepła, ale jej zawór jest zamknięty",
+              "head_off": "Potrzebuje ciepła, ale jej głowica (lub inne urządzenie grzewcze) jest wyłączona",
               "opening_unknown": "Potrzebuje ciepła; nie wiadomo, czy jej zawór jest otwarty",
               "warm": "Dość ciepło, nie woła",
               "quiet": "Nie potrzebuje ciepła",
@@ -535,7 +536,7 @@
     },
     "zone_never_open": {
       "title": "Strefa {zone} prosi o ciepło, ale jej zawór lub przekaźnik działa za krótko",
-      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór jest otwarty albo przekaźnik włączony za krótko, by kocioł ją ogrzał. Przy przekaźniku, do grzejnika tak samo jak do podłogówki, ustaw strefie w Versatile Thermostat cykl 30 minut: przekaźnik musi być włączony dłużej, niż wynosi tam „Opóźnienie załączenia”. Przy zaworze sprawdź jego próg otwarcia w Versatile Thermostat."
+      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór jest otwarty albo przekaźnik włączony za krótko, by kocioł ją ogrzał. Przy przekaźniku, do grzejnika tak samo jak do podłogówki, ustaw strefie w Versatile Thermostat cykl 30 minut: przekaźnik musi być włączony dłużej, niż wynosi tam „Opóźnienie załączenia”. Przy zaworze sprawdź jego próg otwarcia w Versatile Thermostat. Przy głowicy sprawdź, czy jest włączona."
     },
     "zone_no_rule": {
       "title": "Strefa {zone} nigdy nie zawoła kotła",

@@ -821,6 +821,26 @@ async def test_a_trv_zone_whose_valve_nothing_shows_open_makes_no_heat(
     assert True not in home.boiler.commands
 
 
+@pytest.mark.parametrize("active", [True, False], ids=["vt-14", "vt-13"])
+async def test_a_zone_whose_head_is_switched_off_says_so_until_it_is_on_again(
+    home: Home, active: bool
+) -> None:
+    """Its valve may still report open. Nothing but the words changes: no heat for it."""
+    home.vt()
+    off = (FakeUnderlying(observed_hvac_mode="off"),)
+    z1 = home.add_zone("z1", **trv_values(active=active, underlying_diagnostics=off))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    decision = snap(runtime).decision
+    assert (decision.reason, decision.zones["z1"].role) == (HouseReason.NOT_OPEN, Role.HEAD_OFF)
+    assert runtime.command is False
+    z1.underlying_diagnostics = (FakeUnderlying(observed_hvac_mode="heat"),)
+    await home.advance(60)
+    assert snap(runtime).decision.zones["z1"].role is Role.CALLS
+    assert runtime.command is True
+
+
 @pytest.mark.parametrize(
     "changes",
     [
