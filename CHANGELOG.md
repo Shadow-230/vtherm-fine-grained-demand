@@ -115,6 +115,9 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   the boiler heats for the zone. Before: "Needs heat, but its valve is closed", or "Calls the boiler". What
   the plugin decides does not change: the boiler is not called for such a zone, and stops unless another zone
   keeps it running.
+- **By temperature a zone says that it is not known whether its valve is open** also when its radiator head or
+  valve becomes unavailable while the boiler heats for it. Before, until it left the call: "Calls the boiler".
+  The boiler stops after 2 minutes, as before, unless another zone keeps it running.
 - **The line "Heating now" on the house tile,** shown while the plugin does not decide, follows VT's own
   mark, so a thermostat whose valve is merely open is not listed. Before, with VT 14: every thermostat with
   an open valve.
@@ -133,7 +136,7 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
     a browser with 0.5.2;
   - calling by power over a longer time with SmartPI or Auto TPI, so 50 W is only a value to begin with;
   - the entity that holds the heating off while it is unavailable, and a restart during the hold;
-  - the new words for a radiator head that goes off while the boiler heats for its zone;
+  - the new words for a radiator head that goes off or becomes unavailable while the boiler heats for its zone;
   - zones by power without "Device power", a home's power sensor in kW, and temperatures in °F;
   - a thermostat that does not say how much it asks for, and VT refusing the plugin;
   - clicking through all the settings in a browser;

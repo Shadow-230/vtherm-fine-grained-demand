@@ -150,7 +150,7 @@ class Role(StrEnum):
     """Has a value, or is in the call, but its heads are all switched off, whatever their valves
     report."""
     OPENING_UNKNOWN = "opening_unknown"
-    """Has a value, its opening unknown."""
+    """Has a value, or is in the call, its opening unknown."""
     WARM = "warm"
     """By temperature: no shortage."""
     QUIET = "quiet"
@@ -531,17 +531,17 @@ def _role(zone: _Judged, caller: bool | None) -> Role:
         return Role.HELD_OPEN
     if caller is None and zone.value is not None and zone.part is None and not zone.alone:
         return Role.NO_POWER
-    wants = caller is not None or zone.value is not None
-    if zone.call.heads_off is True and wants and result.opening_known and not result.counts:
-        return Role.HEAD_OFF
+    if not result.counts and (caller is not None or zone.value is not None):
+        if not result.opening_known:
+            return Role.OPENING_UNKNOWN
+        if zone.call.heads_off is True:
+            return Role.HEAD_OFF
     if caller is True or (counts and zone.may and zone.at_own):
         return Role.CALLS
     if caller is False or counts:
         return Role.ADDS
     if zone.value is None:
         return Role.WARM if by_temperature else Role.QUIET
-    if not result.opening_known:
-        return Role.OPENING_UNKNOWN
     return Role.CLOSED
 
 

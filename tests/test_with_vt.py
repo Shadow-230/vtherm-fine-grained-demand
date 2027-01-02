@@ -1593,6 +1593,31 @@ async def test_a_head_switched_off_in_the_call_stops_the_boiler_and_is_named(wor
     assert runtime.command is True
 
 
+async def test_a_head_that_gets_lost_in_the_call_stops_the_boiler_after_the_gap_and_says_so(
+    world: World,
+) -> None:
+    """Unavailable while the boiler runs for its zone; its valve goes on reporting open."""
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert runtime.command is True
+    world.trv(mode="unavailable", action=None, opening=100)
+    await world.advance(60)  # a short gap: the zone calls on
+    assert world.snap.decision.zones[ZONE_T].role is Role.CALLS
+    assert runtime.command is True
+    await world.advance(90)
+    assert world.snap.decision.reason is HouseReason.OPENING_UNKNOWN
+    assert world.snap.decision.zones[ZONE_T].role is Role.OPENING_UNKNOWN
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    await world.advance(600)  # out of the call by now: it says the same
+    assert world.snap.decision.zones[ZONE_T].role is Role.OPENING_UNKNOWN
+    world.trv(mode="heat", action="idle", opening=100)
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_T].role is Role.CALLS
+    assert runtime.command is True
+
+
 async def test_a_head_that_is_unavailable_is_unknown_though_its_valve_reports_open(
     world: World,
 ) -> None:
