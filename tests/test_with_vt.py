@@ -1575,6 +1575,24 @@ async def test_a_head_that_is_off_is_closed_though_vt_calls_it_active_by_its_val
     assert world.state(BOILER) == "on"
 
 
+async def test_a_head_switched_off_in_the_call_stops_the_boiler_and_is_named(world: World) -> None:
+    """Only the head, while the boiler runs for its zone; its valve goes on reporting open."""
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert runtime.command is True
+    world.trv(mode="off", action="off", opening=100)
+    await world.advance(60)
+    assert vt_view(world).is_device_active is True
+    assert world.snap.decision.zones[ZONE_T].role is Role.HEAD_OFF
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    world.trv(mode="heat", action="idle", opening=100)
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_T].role is Role.CALLS
+    assert runtime.command is True
+
+
 async def test_a_head_that_is_unavailable_is_unknown_though_its_valve_reports_open(
     world: World,
 ) -> None:

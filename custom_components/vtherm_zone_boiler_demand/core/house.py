@@ -147,7 +147,8 @@ class Role(StrEnum):
     CLOSED = "closed"
     """Has a value, but its valve is shut."""
     HEAD_OFF = "head_off"
-    """Has a value, but its heads are all switched off, whatever their valves report."""
+    """Has a value, or is in the call, but its heads are all switched off, whatever their valves
+    report."""
     OPENING_UNKNOWN = "opening_unknown"
     """Has a value, its opening unknown."""
     WARM = "warm"
@@ -530,6 +531,9 @@ def _role(zone: _Judged, caller: bool | None) -> Role:
         return Role.HELD_OPEN
     if caller is None and zone.value is not None and zone.part is None and not zone.alone:
         return Role.NO_POWER
+    wants = caller is not None or zone.value is not None
+    if zone.call.heads_off is True and wants and result.opening_known and not result.counts:
+        return Role.HEAD_OFF
     if caller is True or (counts and zone.may and zone.at_own):
         return Role.CALLS
     if caller is False or counts:
@@ -538,7 +542,7 @@ def _role(zone: _Judged, caller: bool | None) -> Role:
         return Role.WARM if by_temperature else Role.QUIET
     if not result.opening_known:
         return Role.OPENING_UNKNOWN
-    return Role.HEAD_OFF if zone.call.heads_off is True else Role.CLOSED
+    return Role.CLOSED
 
 
 def _defer(reason: HouseReason) -> Decision:
