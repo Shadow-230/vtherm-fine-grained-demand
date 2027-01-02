@@ -20,7 +20,7 @@ and from the open valves.
 </b></p>
 
 > **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the commands.**
-> It needs Versatile Thermostat 13.1.0 or newer: [Requirements](#requirements).
+> It needs Versatile Thermostat 14.0.0 or newer: [Requirements](#requirements).
 > Please report what you see: [issues][issues].
 > Where it stands: [Status](#status) · what comes next: [Roadmap](#roadmap).
 
@@ -47,10 +47,10 @@ it. The plugin looks at each zone on its own: you choose how each one calls, and
 | Requirement | Version |
 |---|---|
 | Home Assistant | 2026.11.0 or later |
-| Versatile Thermostat | 13.1.0 or newer: the first release that can ask a plugin about the boiler. 13.1 came out only as a pre-release, so install 14.0.0 or newer. Its central boiler must be set up |
+| Versatile Thermostat | 14.0.0 or newer: the first release that can ask a plugin about the boiler. Its central boiler must be set up |
 | `vtherm_api` | 0.15.0 or later; Home Assistant installs it with the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm does not say how much it asks for calls by temperature only |
-| VTherm Dashboard | optional; 0.5.2 or later, before 1.0. Versatile Thermostat 14 asks for 0.6.0 or later |
+| VTherm Dashboard | optional; 0.6.0 or later, as Versatile Thermostat 14 asks, before 1.0 |
 
 Any boiler that VT's central boiler can switch will do. The plugin reads VT's zones through VT's own
 plugin interface and never switches the boiler itself. What to set up in VT first:

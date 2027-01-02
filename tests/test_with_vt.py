@@ -1,10 +1,10 @@
 """The plugin beside the real VT (14.0.0, from ``vendor/``) on a real Home Assistant.
 
-Written from plan-0.1 item G (§9), not from the code; for a VT that can ask a plugin (from 13.1.0
-on) from D-8. The set-up is the test's own: VT's central configuration with its central boiler on
-(commands on a test ``input_boolean``), two over_switch proportional thermostats on test
-``input_boolean`` switches, temperature sensors set through the state machine; one thermostat
-counted by VT's central boiler, one not. Generic names only.
+Written from plan-0.1 item G (§9), not from the code; for a VT that can ask a plugin from
+D-8. The set-up is the test's own: VT's central configuration with its central boiler on (commands
+on a test ``input_boolean``), two over_switch proportional thermostats on test ``input_boolean``
+switches, temperature sensors set through the state machine; one thermostat counted by VT's
+central boiler, one not. Generic names only.
 
 VT asks the plugin: its boiler follows the plugin's answer, through VT's own delay and commands,
 and VT's reloads; without the plugin its thresholds decide. An older VT (``older_vt``: the same VT

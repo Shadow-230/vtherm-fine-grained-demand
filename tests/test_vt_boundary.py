@@ -865,7 +865,7 @@ async def test_without_a_loaded_vt_there_is_no_version(hass: HomeAssistant) -> N
     assert vt_version(hass) is None
 
 
-@pytest.mark.parametrize("version", ["13.1.0", "13.1.0-beta1", "12.0.0", "nonsense", None])
+@pytest.mark.parametrize("version", ["14.0.0", "13.1.0", "14.0.0-beta1", "12.0.0", "nonsense", None])
 async def test_a_vt_that_can_ask_is_registered_with_whatever_its_version_says(
     hass: HomeAssistant, version: str | None
 ) -> None:

@@ -20,7 +20,7 @@ oraz otwartych zaworów.
 </b></p>
 
 > **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.**
-> Potrzebuje Versatile Thermostat 13.1.0 lub nowszego: [Wymagania](#wymagania).
+> Potrzebuje Versatile Thermostat 14.0.0 lub nowszego: [Wymagania](#wymagania).
 > Zgłaszaj, co widzisz: [zgłoszenia][issues].
 > Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
@@ -48,10 +48,10 @@ woła kocioł, a liczą się tylko otwarte strefy.
 | Wymaganie | Wersja |
 |---|---|
 | Home Assistant | 2026.11.0 lub nowszy |
-| Versatile Thermostat | 13.1.0 lub nowszy: pierwsze wydanie, które umie zapytać wtyczkę o kocioł. 13.1 wyszło tylko jako wersja przedpremierowa, więc zainstaluj 14.0.0 lub nowszy. Kocioł centralny musi być w nim ustawiony |
+| Versatile Thermostat | 14.0.0 lub nowszy: pierwsze wydanie, które umie zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony |
 | `vtherm_api` | 0.15.0 lub nowsza; Home Assistant instaluje ją z wtyczką |
 | SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje, o ile prosi, woła tylko według temperatury |
-| VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0. Versatile Thermostat 14 prosi o 0.6.0 lub nowszy |
+| VTherm Dashboard | opcjonalny; 0.6.0 lub nowszy, jak prosi Versatile Thermostat 14, przed 1.0 |
 
 Nadaje się każdy kocioł, który VT potrafi włączać i wyłączać jako kocioł centralny. Wtyczka czyta strefy VT przez
 jego własny interfejs wtyczek i nigdy sama nie przełącza kotła. Co najpierw ustawić w VT:

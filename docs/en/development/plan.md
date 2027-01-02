@@ -7,22 +7,21 @@ to do, each row with its plan. The plans are in English. A plan's own ✅ marks 
 
 Status: current.
 
-**In short:** the functions of version 0.1 are built, holding the heating off by an entity among
-them; its tests on a test Home Assistant and its release are
-left. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
+**In short:** version 0.1 is out. Its tests on a test Home Assistant go on, with Versatile Thermostat
+14.0.0; what they find will be mended. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
 
 ## In work
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2, 13.1.0 and 14.0.0-beta1. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. On 2026-12-30 its end in watts passed too, with the hysteresis, the gauge and the chart's new line, many zones set at once in a browser, and the update from the third beta. On 2027-01-01, with Versatile Thermostat 14.0.0-beta1, these passed: a toggle helper that holds the heating off, also deleted during the hold, a hold of over an hour, a switched-off head whose valve reports open, and the house tile's line "Heating now". An earlier form of the rule passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a `binary_sensor` or a `switch` that holds the heating off, that entity unavailable, a restart of Home Assistant in a hold, a long run by power with SmartPI or Auto TPI, with VT 14 too, which will also show whether a hysteresis of 50 W is enough when the zones' requests waver, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the other settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
-| DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2, 13.1.0 and 14.0.0-beta1. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. On 2026-12-30 its end in watts passed too, with the hysteresis, the gauge and the chart's new line, many zones set at once in a browser, and the update from the third beta. On 2027-01-01, with Versatile Thermostat 14.0.0-beta1, these passed: a toggle helper that holds the heating off, also deleted during the hold, a hold of over an hour, a switched-off head whose valve reports open, and the house tile's line "Heating now". An earlier form of the rule passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a `binary_sensor` or a `switch` that holds the heating off, that entity unavailable, a restart of Home Assistant in a hold, a long run by power with SmartPI or Auto TPI, with VT 14 too, which will also show whether a hysteresis of 50 W is enough when the zones' requests waver, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the other settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | the results with Versatile Thermostat 14.0.0, which are running, a long run among them | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as released; the results of P6 are still to be added | P6 | — |
 
 ## To do
 
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | — | The full release of 0.1. It waits for the end of the work above and for the owner's word. The regular release of Versatile Thermostat that it waited for is out: 14.0.0, of 2027-01-02 | — |
+| 0.1.1 | — | Corrections, if the tests of P6 or the users' reports find something to mend | — |
 
 ## Dropped
 
@@ -38,11 +37,12 @@ Ideas that stood on this board and will not be built. What users report may brin
 
 ## Done
 
-Newest first. All of it is in the newest release candidate.
+Newest first. All of it is in version 0.1.0.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | — | [The third release candidate](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.3), 2027-01-02: an entity that can hold the heating off (HOLD), a zone with its radiator head switched off says so, and the house tile's line "Heating now" with Versatile Thermostat 14 | — |
+| 0.1 | — | [Version 0.1.0](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0), 2027-01-02, the full release: it needs Versatile Thermostat 14.0.0, the first regular release that can ask a plugin about the boiler | — |
+| 0.1 | — | A zone with its radiator head switched off says so, instead of naming its valve; the house tile's line "Heating now" follows Versatile Thermostat's own mark | — |
 | 0.1 | HOLD | An entity can hold the heating off: while it is on, the plugin does not call the boiler; the reason, two repairs and the statistics follow. Built on the owner's order | — |
 | 0.1 | — | [The second release candidate](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.2), 2026-12-31: by power only zones with an open valve hold a call | — |
 | 0.1 | — | By power only zones with an open valve hold a call, as only they start one: a relay in its pause adds no watts | — |

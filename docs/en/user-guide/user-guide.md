@@ -39,14 +39,13 @@ Assistant shows on screen.
 ## 1. Prerequisites
 
 - **Home Assistant 2026.11.0 or later.**
-- **Versatile Thermostat 13.1.0 or newer**: 13.1.0 is the first release that can ask a plugin about
-  the boiler. 13.1 came out only as a pre-release, so install 14.0.0 or newer. Its central boiler
-  must be set up as listed below. With an older Versatile Thermostat the plugin does not control the
-  boiler: VT's own thresholds decide as they did without it, and a repair says so
+- **Versatile Thermostat 14.0.0 or newer**: 14.0.0 is the first release that can ask a plugin about
+  the boiler. Its central boiler must be set up as listed below. With an older release the plugin does
+  not control the boiler: VT's own thresholds decide as they did without it, and a repair says so
   ([14](#14-troubleshooting)).
 - **The `vtherm_api` library, 0.15.0 or later.** Home Assistant installs it with the plugin.
-- **VTherm Dashboard** is optional: 0.5.2 or later, before 1.0 ([4.5](#45-in-the-vtherm-dashboard)).
-  Versatile Thermostat 14 asks for 0.6.0 or later.
+- **VTherm Dashboard** is optional: 0.6.0 or later, as Versatile Thermostat 14 asks, before 1.0
+  ([4.5](#45-in-the-vtherm-dashboard)).
 
 The plugin works through VT, so VT must be set up first:
 
@@ -379,7 +378,7 @@ counts its minutes from the start again, and may be unknown until VT asks the pl
 
 ### 4.5 In the VTherm Dashboard
 
-If you use the VTherm Dashboard (version 0.5.2 or newer, below 1.0), the plugin adds its tiles and a
+If you use the VTherm Dashboard (version 0.6.0 or newer, below 1.0), the plugin adds its tiles and a
 tab of its own to it. The dashboard is optional: the heating never depends on it. The tiles and
 the page "Overview" only show; the page "Settings" changes the plugin's settings.
 
@@ -635,10 +634,10 @@ plugin's own last check failed, because then every zone would look broken for th
 
 **Versatile Thermostat**
 
-- "Versatile Thermostat not found": VT is not loaded. Install or enable it (13.1.0 or newer).
-- "Versatile Thermostat does not follow the plugin": this VT is older than 13.1.0 and
+- "Versatile Thermostat not found": VT is not loaded. Install or enable it (14.0.0 or newer).
+- "Versatile Thermostat does not follow the plugin": this VT is older than 14.0.0 and
   cannot ask a plugin about the boiler or let it read the zones, or it refused this one. VT's
-  thresholds decide. The repair names your version of VT. Update VT to 13.1.0 or newer and restart
+  thresholds decide. The repair names your version of VT. Update VT to 14.0.0 or newer and restart
   Home Assistant: the plugin then decides at once. If yours is new enough, look in the log.
 - "Another plugin already decides about the boiler": VT has one place for a decider, and another
   plugin holds it. Keep one, then restart this plugin.
@@ -1114,8 +1113,8 @@ of the day. These runs were made with the earlier end of a call; the present one
 If only one small zone stays cold, give it "Alone from" instead of lowering the threshold for all. Keep
 the hysteresis smaller than the threshold.
 
-While the home's power sensor is missing, VT 13.1.0 and 14.0.0 show the threshold in W without converting
-it: 1.5 kW becomes 1.5 W. The plugin then keeps the threshold it had, until the number itself changes. If it
+While the home's power sensor is missing, VT 14.0.0 shows the threshold in W without converting it: 1.5 kW
+becomes 1.5 W. The plugin then keeps the threshold it had, until the number itself changes. If it
 starts in that time, it knows no other one, and goes by 1.5 W until the sensor is back.
 
 Never change two things at once, or you will not know which one helped.
@@ -1182,7 +1181,7 @@ entities:
 
 - **The boiler does not follow the plugin.** Look at the heat call's attribute "Control"
   ([9](#9-entities)). "This Versatile Thermostat cannot ask the plugin" means that VT's own
-  thresholds decide, exactly as without the plugin. Update VT to 13.1.0 or newer and
+  thresholds decide, exactly as without the plugin. Update VT to 14.0.0 or newer and
   restart Home Assistant: the plugin then decides at once. If yours is new enough, it
   refused the plugin: look in the log. "Another plugin decides in Versatile Thermostat": keep one of
   them.
