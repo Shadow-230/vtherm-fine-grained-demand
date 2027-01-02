@@ -6,8 +6,9 @@ out of use, the boiler by VT's word and a home that waits; ``lasts_s`` is 0 or 5
 goes into a digest; the expected digests were taken from the plugin as it stood with one common sum
 (commit b8e8a7c). VT's threshold and the zones' powers are given and change nothing.
 
-Not recorded, being named or measured anew: the sum's field (the sum of the parts is recorded) and
-the reason "not_alone", which stands where "below_limit" did. By power the rule is another one
+Not recorded, being named or measured anew: the sum's field (the sum of the parts is recorded), the
+reason "not_alone", which stands where "below_limit" did, and the role of a zone in the call whose
+opening is not known, which went by its place in the call. By power the rule is another one
 since: ``test_house.py`` walks such homes beside the rule worked out a second time.
 """
 
@@ -24,7 +25,9 @@ from custom_components.vtherm_zone_boiler_demand.core.house import (
     HouseInput,
     HouseState,
     Outcome,
+    Role,
     ZoneCall,
+    ZoneShare,
     decide,
 )
 from custom_components.vtherm_zone_boiler_demand.core.params import (
@@ -35,6 +38,7 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
 )
 from custom_components.vtherm_zone_boiler_demand.core.zone import Block, ZoneResult, ZoneState
 
+PLACE_ROLE = {"caller": Role.CALLS, "joined": Role.ADDS}
 STEP_S = 30.0
 STEPS = 120
 HOMES = 150
@@ -70,6 +74,13 @@ def _zone_result(valve: dict[str, bool], since: float | None, value: float, odd:
     elif odd == "unread":
         values.update(shortage_k=None, demand=None, blocked=Block.NO_DATA)
     return ZoneResult(**values)
+
+
+def _role_before(share: ZoneShare) -> Role:
+    """The role as it was named then."""
+    if share.role is Role.OPENING_UNKNOWN and share.member is not None:
+        return PLACE_ROLE[share.member]
+    return share.role
 
 
 def walk(seed: int) -> tuple[str, dict[str, int]]:
@@ -136,7 +147,7 @@ def walk(seed: int) -> tuple[str, dict[str, int]]:
             shares = [
                 (
                     name,
-                    share.role.value,
+                    _role_before(share).value,
                     None if share.value is None else round(share.value, 9),
                     round(share.part, 9),
                     None if share.own_limit is None else round(share.own_limit, 9),
