@@ -6,22 +6,140 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
+The first full release. These notes describe the whole plugin; if you have a beta or a release candidate,
+read "Updating" and "Changed since the second release candidate" too.
 
+### What it is
+
+Zone Boiler Demand for Versatile Thermostat works with
+[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) (VT). It decides, zone by
+zone, whether the house needs the boiler now. A zone is one VT thermostat that VT's central boiler
+counts. The aim: every zone that needs heat gets it, and the boiler is called only while a zone can
+really take the heat. VT still sends the boiler its commands. It is not a room controller, it does not
+set the boiler's water temperature, and it sends no data outside your Home Assistant, unless you let an
+AI assistant read it.
+
+### What it does
+
+- **Decides zone by zone.** Only zones that need heat and have an open valve count. One zone that is
+  clearly short of heat starts the boiler, or several that are each a little short.
+- **Two ways of calling,** chosen for each zone; the two are never added.
+  - **By temperature:** how far the zone is below its setpoint. One of middle power starts the boiler alone
+    when it is 0.1 °C too cold, a stronger one sooner, a weaker one later.
+  - **By power:** the watts it asks for. The open zones together must reach the power threshold set in VT's
+    central boiler, or one zone the watts you give it.
+- **Heats until the zones have had enough:** by temperature 0.1 °C above the setpoint; by power until the
+  open zones ask for less than the threshold minus a hysteresis (50 W to begin with).
+- **Not every zone has to start the boiler.** One that may not call it alone only helps others, and gets no
+  heat when only it is cold, not even in frost.
+- **Something else can hold the heating off:** while an entity you choose is on, the plugin does not call
+  the boiler. Never choose one that is on while the boiler heats, or only because nothing calls it: the
+  boiler might never start.
+- **Says why:** the heat call gives its reason, each zone has a sensor of its own, and counters show how
+  long the plugin and VT's own rule differed.
+- **"Heat unavailable":** a sensor that tells a regulator such as SmartPI when the radiators get no heat
+  from the boiler.
+- **VT's thresholds stay as the reserve:** they decide whenever the plugin is disabled or does not work.
+- **On your dashboards:** tiles and a tab in the VTherm Dashboard, where it is installed, and three cards
+  for Home Assistant's own dashboards.
+- **For AI assistants,** if you turn it on: four tools that only read the plugin's answer, zones, history
+  and settings.
+- **Repairs in plain words** for what needs you.
+- In English and Polish; every option has a cautious default and a text that says what it does and what
+  it risks.
+
+### How it looks
+
+Made-up zones: the plugin's tab in the VTherm Dashboard, and the three cards.
+
+![The plugin's tab: the answer now, the two gauges, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0/docs/images/dashboard-overview-en.png)
+
+![The three cards: the boiler with the two gauges, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0/docs/images/cards-en.png)
+
+More in the [README](https://github.com/Shadow-230/vtherm-zone-boiler-demand#how-it-looks).
+
+### Requirements
+
+- Home Assistant 2026.11.0 or later.
+- Versatile Thermostat 14.0.0 or newer, the first regular release that can ask a plugin about the boiler,
+  with its central boiler set up. With an older regular release the plugin does not control the boiler, and a
+  repair says so.
+- The VTherm Dashboard, where you use it: 0.6.0 or later, as VT 14 asks, before 1.0.
+- `vtherm_api` 0.15.0 or later: Home Assistant installs it with the plugin.
+
+### Installing
+
+1. In VT:
+   - keep at least one of the central boiler's thresholds on;
+   - for zones that are to call by power set the entity "Power activation threshold": it starts at 0, which
+     is off, and then such a zone starts the boiler only with an "Alone from" of its own;
+   - set the **Activation delay** to the time your slowest valve needs to open, never 0;
+   - enter **Device power** in every thermostat;
+   - give every thermostat on a relay a cycle of 30 minutes. With a shorter one the zone may never start the
+     boiler: the guide, section
+     [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
+2. Add `Shadow-230/vtherm-zone-boiler-demand` in the Marketplace, install it and restart Home Assistant.
+3. Add the integration. Confirm the page "Home", choose under "Zones" how each zone calls the boiler, and
+   then "Create". From that moment the plugin decides about the boiler.
+
+Step by step: the user guide, sections [2 (installation)](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#installation) and
+[3 (quick start)](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#quick-start).
+
+### Updating
+
+- **Update Versatile Thermostat to 14.0.0 too,** and the VTherm Dashboard, where you use it, to 0.6.0.
+  Install all the updates, then restart Home Assistant once.
+- **From a release candidate or the third beta:** your settings stay. What the candidates changed is in the
+  notes of the [first](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1) and the
+  [second](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.2). From the third
+  beta look once at the new hysteresis on the page "Home".
+- **From the second beta:** no zone has a way of calling after the update, so the boiler is not called and
+  VT's thresholds do not take over. At once open the plugin's options, choose the way of every zone under
+  "Zones", and end with "Save and finish". Much else changed, the "Activation delay" and the zones' switches
+  among it: read the [notes of the third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3)
+  first.
+- **From the first beta,** which had another name: uninstall it and install the plugin again. The guide,
+  section [2.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta), gives the steps.
+
+### Changed since the second release candidate
+
+- **Versatile Thermostat 14.0.0 or newer is needed,** a regular release. Before: 13.1.0, which came out only
+  as a pre-release.
 - **Something else can hold the heating off:** a new optional field on the page "Home", for a
   `binary_sensor`, an `input_boolean` or a `switch`. While that entity is on, the plugin does not call the
   boiler, and where zones need heat "Why" says so. Two repairs tell of an entity that cannot be read for an
   hour and of a zone far too cold while the heating is held off. Before: nothing could hold it. It is empty
   by default, so there is nothing to do after the update.
+- **A zone that needs heat with its radiator head switched off says so.** The zone's tile, the house tile
+  and the page "Overview" name the head, also where its valve still reports open. Before: "Needs heat, but
+  its valve is closed". What the plugin decides does not change: such a zone did not call the boiler, and
+  does not.
+- **The line "Heating now" on the house tile,** shown while the plugin does not decide, follows VT's own
+  mark, so a thermostat whose valve is merely open is not listed. Before, with VT 14: every thermostat with
+  an open valve.
 
-### Fixed
+### Tested, and its limits
 
-- **A zone that needs heat with its radiator head switched off says so.** The zone's tile, the house tile and the page
-  "Overview" name the head, also where its valve still reports open. Before: "Needs heat, but its valve
-  is closed". What the plugin decides does not change: such a zone did not call the boiler, and does not.
-- **With Versatile Thermostat 14 the line "Heating now" on the house tile,** shown while the plugin does not
-  decide, follows VT's own mark, so a thermostat whose valve is merely open is not listed. Before: every
-  thermostat with an open valve.
+- Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 14.0.0, and in a
+  simulator of several model houses. The present end of a call by power was not simulated, and the default
+  values have not been measured in a real house.
+- On a test Home Assistant every check that was run passed: most of them with VT 13.1.0, a pre-release;
+  holding the heating off, a switched-off radiator head and the line "Heating now" with VT 14.0.0-beta1.
+- **The checks with VT 14.0.0 on a test Home Assistant are still running.** What they find will be mended in
+  a later version. Not checked on a Home Assistant yet:
+  - the tiles in the VTherm Dashboard 0.6.0: the automatic tests ran with its developer kit (SDK) only, and in
+    a browser with 0.5.2;
+  - calling by power over a longer time with SmartPI or Auto TPI, so 50 W is only a value to begin with;
+  - a `binary_sensor` or a `switch` that holds the heating off, such an entity unavailable, and a restart
+    during the hold;
+  - zones by power without "Device power", a home's power sensor in kW, and temperatures in °F;
+  - a thermostat that does not say how much it asks for, and VT refusing the plugin;
+  - clicking through all the settings in a browser;
+  - the tools for AI assistants with watts, with a real language model or by voice.
+- If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
+  [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
+- If every temperature sensor is silent for longer than VT's safety delay, the boiler is not called.
+  Mind this where frost can reach the house.
 
 ## [0.1.0-rc.2] - 2026-12-31
 
