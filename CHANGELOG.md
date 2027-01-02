@@ -33,7 +33,8 @@ AI assistant read it.
 - **Not every zone has to start the boiler.** One that may not call it alone only helps others, and gets no
   heat when only it is cold, not even in frost.
 - **Something else can hold the heating off:** while an entity you choose is on, the plugin does not call
-  the boiler.
+  the boiler. Never choose one that is on while the boiler heats, or only because nothing calls it: the
+  boiler might never start.
 - **Says why:** the heat call gives its reason, each zone has a sensor of its own, and counters show how
   long the plugin and VT's own rule differed.
 - **"Heat unavailable":** a sensor that tells a regulator such as SmartPI when the radiators get no heat
@@ -67,13 +68,18 @@ More in the [README](https://github.com/Shadow-230/vtherm-zone-boiler-demand#how
 
 ### Installing
 
-1. In VT, keep at least one of the central boiler's thresholds on, set its **Activation delay** to the time
-   your slowest valve needs to open, and enter **Device power** in every thermostat. For a zone on a relay,
-   set a cycle of 30 minutes: the guide, section
-   [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold), says why.
+1. In VT:
+   - keep at least one of the central boiler's thresholds on;
+   - for zones that are to call by power set the entity "Power activation threshold": it starts at 0, which
+     is off, and then such a zone starts the boiler only with an "Alone from" of its own;
+   - set the **Activation delay** to the time your slowest valve needs to open, never 0;
+   - enter **Device power** in every thermostat;
+   - give every thermostat on a relay a cycle of 30 minutes. With a shorter one the zone may never start the
+     boiler: the guide, section
+     [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 2. Add `Shadow-230/vtherm-zone-boiler-demand` in the Marketplace, install it and restart Home Assistant.
-3. Add the integration, choose how each zone calls the boiler, and go through the rest of its menu. Once
-   you choose "Create", the plugin decides about the boiler.
+3. Add the integration. Confirm the page "Home", choose under "Zones" how each zone calls the boiler, and
+   then "Create". From that moment the plugin decides about the boiler.
 
 Step by step: the user guide, sections [2 (installation)](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#installation) and
 [3 (quick start)](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#quick-start).
@@ -81,11 +87,16 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
 ### Updating
 
 - **From the third release candidate:** the plugin is the same; only the tests and the documents changed.
-- **From the third beta or an earlier release candidate:** your settings stay. Their notes say what
-  changed since; from the third beta look once at the new hysteresis on the page "Home".
+- **From the third beta or an earlier release candidate:** your settings stay. What changed is in the notes
+  of the release candidates, [first](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1),
+  [second](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.2) and
+  [third](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.3). From the third
+  beta look once at the new hysteresis on the page "Home".
 - **From the second beta:** no zone has a way of calling after the update, so the boiler is not called and
   VT's thresholds do not take over. At once open the plugin's options, choose the way of every zone under
-  "Zones", and end with "Save and finish".
+  "Zones", and end with "Save and finish". Much else changed, the "Activation delay" and the zones' switches
+  among it: read the [notes of the third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3)
+  first.
 - **From the first beta,** which had another name: uninstall it and install the plugin again. The guide,
   section [2.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta), gives the steps.
 
@@ -94,12 +105,16 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
 - Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 14.0.0, before that with 13.1.0,
   and in a simulator of several model houses. The present end of a call by power was not simulated, and the
   default values have not been measured in a real house.
-- On a test Home Assistant every check that was run passed, with VT 13.1.0 and 14.0.0-beta1.
+- On a test Home Assistant every check that was run passed: most of them with VT 13.1.0; holding the heating
+  off, a switched-off radiator head and the line "Heating now" with VT 14.0.0-beta1.
 - **Not checked on a Home Assistant yet:**
+  - VT 14.0.0 itself, and the tiles in the VTherm Dashboard 0.6.0: so far only the automatic tests passed;
   - calling by power over a longer time with SmartPI or Auto TPI, so 50 W is only a value to begin with;
-  - a `binary_sensor` or a `switch` that holds the heating off, and a restart during the hold;
+  - a `binary_sensor` or a `switch` that holds the heating off, such an entity unavailable, and a restart
+    during the hold;
   - zones by power without "Device power", a home's power sensor in kW, and temperatures in °F;
-  - the tools for AI assistants with a real language model or by voice.
+  - a thermostat that does not say how much it asks for, and VT refusing the plugin;
+  - the tools for AI assistants with watts, with a real language model or by voice.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 - If every temperature sensor is silent for longer than VT's safety delay, the boiler is not called.

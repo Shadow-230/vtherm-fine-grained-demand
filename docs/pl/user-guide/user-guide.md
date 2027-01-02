@@ -118,7 +118,7 @@ tego nic się nie zapisze. Strefa według mocy potrzebuje też progu mocy w VT
 był wyłączony, ustaw to od nowa. Przełączników już nie ma: te z drugiej bety zostają jako
 „niedostępne”. Usuń je ręcznie i wyjmij ze swoich automatyzacji.
 
-**Aktualizacja z trzeciej bety albo kandydata do wydania** zachowuje mechanizm każdej strefy.
+**Aktualizacja z trzeciej bety albo z kandydata do wydania** zachowuje mechanizm każdej strefy.
 Strefy według mocy potrzebują „Mocy urządzenia” oraz progu mocy w VT albo ustawienia „Sama od”; o braku
 mówi naprawa.
 
