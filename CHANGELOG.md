@@ -117,7 +117,7 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   keeps it running.
 - **By temperature a zone says that it is not known whether its valve is open** also when its radiator head or
   valve becomes unavailable while the boiler heats for it. Before, until it left the call: "Calls the boiler".
-  The boiler stopped after 2 minutes, and still does.
+  The boiler stops after 2 minutes, as before, unless another zone keeps it running.
 - **The line "Heating now" on the house tile,** shown while the plugin does not decide, follows VT's own
   mark, so a thermostat whose valve is merely open is not listed. Before, with VT 14: every thermostat with
   an open valve.

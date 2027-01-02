@@ -76,9 +76,10 @@ def _zone_result(valve: dict[str, bool], since: float | None, value: float, odd:
     return ZoneResult(**values)
 
 
-def _role_before(share: ZoneShare) -> Role:
+def _role_before(share: ZoneShare, result: ZoneResult) -> Role:
     """The role as it was named then."""
-    if share.role is Role.OPENING_UNKNOWN and share.member is not None:
+    unknown = not result.opening_known and not result.counts
+    if share.role is Role.OPENING_UNKNOWN and share.member is not None and unknown:
         return PLACE_ROLE[share.member]
     return share.role
 
@@ -147,7 +148,7 @@ def walk(seed: int) -> tuple[str, dict[str, int]]:
             shares = [
                 (
                     name,
-                    _role_before(share).value,
+                    _role_before(share, calls[name].result).value,
                     None if share.value is None else round(share.value, 9),
                     round(share.part, 9),
                     None if share.own_limit is None else round(share.own_limit, 9),
