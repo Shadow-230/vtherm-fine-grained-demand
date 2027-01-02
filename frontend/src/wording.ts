@@ -55,6 +55,8 @@ export interface HouseCard {
     counted: string[];
     total: number;
     closed: string[];
+    /** Zones whose radiator heads are all switched off. */
+    headOff: string[];
     openingUnknown: string[];
     heldOpen: string[];
     /** Zones whose thermometer is silent. */
@@ -89,6 +91,7 @@ const ROLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   quiet: ["pause", "idle"],
   no_way: ["warning", "warning"],
   closed: ["warning", "warning"],
+  head_off: ["warning", "warning"],
   opening_unknown: ["warning", "warning"],
   unsure: ["warning", "warning"],
   no_percent: ["warning", "warning"],
@@ -104,6 +107,7 @@ const IDLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   too_short: ["pause", "idle"],
   not_open: ["pause", "idle"],
   resting: ["pause", "idle"],
+  held_off: ["pause", "idle"],
   all_silent: ["warning", "warning"],
   opening_unknown: ["warning", "warning"],
   no_zone_data: ["warning", "warning"],
@@ -208,6 +212,7 @@ function listsOf(zones: readonly ZoneRow[]) {
   return {
     counted: countedZones(zones),
     closed: by("closed"),
+    headOff: by("head_off"),
     openingUnknown: by("opening_unknown"),
     heldOpen: by("held_open"),
     silent: by("unsure"),
@@ -245,6 +250,14 @@ function onlyNotAlone(zones: readonly ZoneRow[]): boolean {
   return asking.length === 1 && asking[0]?.may_call === false;
 }
 
+/** Only switched-off radiator heads keep the boiler from a start: no call runs, and of the zones that need
+ * heat each one is open and counts, if for too little, or has its heads off; and there is one of these. */
+function onlyHeadsOff(zones: readonly ZoneRow[]): boolean {
+  if (zones.some((zone) => zone.member !== null)) return false;
+  const missing = zones.filter((zone) => zone.state === "asks" && zone.role !== "adds");
+  return missing.length > 0 && missing.every((zone) => zone.role === "head_off");
+}
+
 /** `unreadable`: some zone has no say: it cannot be read, its thermometer is silent, no way of calling
  * is chosen for it, or by power what it asks for is not known or starts nothing. */
 function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; why: string } {
@@ -279,6 +292,9 @@ function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; wh
     if ((reason === "below_limit" || reason === "not_alone" || reason === "too_short" || reason === "not_open") && onlyNotAlone(view.zones)) {
       [icon, tone] = ["warning", "warning"];
       why = t("dashboard.house.why.only_not_alone");
+    } else if (reason === "not_open" && onlyHeadsOff(view.zones)) {
+      [icon, tone] = ["warning", "warning"];
+      why = t("dashboard.house.why.heads_off");
     }
     return { head: say(icon, tone, t("dashboard.house.head.not_called")), why };
   }
@@ -350,12 +366,19 @@ function endLines(zone: ZoneRow, view: View, t: Translate, language: string): st
   return [left === null ? t("dashboard.house.end.unknown", name) : t("dashboard.house.end.temperature", { ...name, left })];
 }
 
+/** The boiler has run in this call and the call goes on to it: not while the heating is held off, when nothing
+ * is heated and nothing may say how long the call goes on. */
+export function runsOn(view: View): boolean {
+  return view.house?.ran === true && view.reason !== "held_off";
+}
+
 /** What the call goes by, for an answer that is used: once the boiler has run, until when the zones by power
  * hold it together, and what is left for each zone that holds it by itself; before, that it has not started
- * yet. How the boiler starts is said by the gauges. */
+ * yet. How the boiler starts is said by the gauges. Nothing for a call that has run and is held off. */
 function ownLimits(view: View, t: Translate, language: string): string[] {
   const members = view.zones.filter((zone) => zone.member !== null);
   if (view.house?.ran === true) {
+    if (!runsOn(view)) return [];
     const together = powerEnd("dashboard.house.end.together", view.house.end_w, t, language);
     return [...together, ...members.flatMap((zone) => endLines(zone, view, t, language))];
   }
@@ -443,6 +466,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             }),
             total: view.zones.length,
             closed: lists.closed.map((zone) => zone.title),
+            headOff: lists.headOff.map((zone) => zone.title),
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
             heldOpen: lists.heldOpen.map((zone) => zone.title),
             silent: lists.silent.map((zone) => zone.title),
@@ -477,7 +501,7 @@ function askedLine(zone: ZoneRow, view: View, t: Translate, language: string): s
 /** From what the boiler starts for the zone; or, once the running call goes on for it, until when. */
 function callLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
   if (zone.way === null) return [];
-  if (view.house?.ran === true && zone.holds) {
+  if (view.house !== null && runsOn(view) && zone.holds) {
     if (zone.way === "percent") {
       return [
         ...powerEnd("dashboard.zone.until_together", view.house.end_w, t, language),
@@ -543,5 +567,7 @@ export function zoneCard(shown: Shown, thermostatId: string, t: Translate, langu
   const [icon, tone] = addsNothing(zone, view) ? (["pause", "idle"] as const) : mark;
   const asked = askedLine(zone, view, t, language);
   const why = asked === null ? problem : [asked, ...problem];
-  return { head: say(icon, tone, said), why, limits: callLines(zone, view, t, language), note };
+  // Only for a zone the boiler could heat now: not one that is off, or that is not counted.
+  const held = view.reason === "held_off" ? t("dashboard.zone.held_off") : null;
+  return { head: say(icon, tone, said), why, limits: callLines(zone, view, t, language), note: note ?? held };
 }

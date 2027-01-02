@@ -4,8 +4,9 @@ not working with the plugin, the boiler left on, VT's thresholds both off, a zon
 read, keeps asking or can never call, a zone VT gives no safety delay, a zone with no way of
 calling chosen or one its thermostat cannot serve, zones that call by power with no power threshold
 in VT or one out of their reach, a zone without a power, no time for the valves in VT, no valve's
-state known, every thermometer silent, a zone far too cold without heat, stored settings replaced.
-None of them changes a decision.
+state known, every thermometer silent, the entity that holds the heating off not readable, a zone
+far too cold without heat (with a text of its own while the heating has long been held off), stored
+settings replaced. None of them changes a decision.
 
 Each repair has a condition, read from the runtime's last snapshot and its view of VT's control
 after every evaluation, and a hold (``core/persist.py``): it is raised once its condition has held
@@ -39,6 +40,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, VT_REQUIRED
+from .core.held_off import Signal
 from .core.never import NeverCall
 from .core.params import NO_SAFETY_DELAY_S, Way, usable_power, usable_threshold
 from .core.persist import Hold, HoldState, step_hold
@@ -78,6 +80,7 @@ class IssueKey(StrEnum):
     NO_VALVE_TIME = "no_valve_time"
     OPENING_UNKNOWN = "opening_unknown"
     ALL_SILENT = "all_silent"
+    HELD_OFF_UNREADABLE = "held_off_unreadable"
     SETTINGS_REPLACED = "settings_replaced"
     ZONE_UNLINKED = "zone_unlinked"
     ZONE_NOT_READY = "zone_not_ready"
@@ -88,6 +91,7 @@ class IssueKey(StrEnum):
     ZONE_NO_RULE = "zone_no_rule"
     ZONE_NO_PERCENT = "zone_no_percent"
     ZONE_COLD = "zone_cold"
+    ZONE_COLD_HELD_OFF = "zone_cold_held_off"
 
 
 FIXABLE: Final = frozenset({IssueKey.THRESHOLDS_ZERO, IssueKey.ZONE_ROGUE})
@@ -115,6 +119,7 @@ HOUSE_KEYS: Final = (
     IssueKey.NO_VALVE_TIME,
     IssueKey.OPENING_UNKNOWN,
     IssueKey.ALL_SILENT,
+    IssueKey.HELD_OFF_UNREADABLE,
     IssueKey.SETTINGS_REPLACED,
 )
 """The repairs that are not a zone's: each issue id is its key."""
@@ -151,6 +156,8 @@ ROGUE_HOLD: Final = Hold(0.0, 3600.0)
 """The core holds the flag itself (G36's hour); the clear is the plugin's."""
 NEVER_HOLD: Final = Hold(0.0, 600.0)
 """The core holds the flag itself; the clear is the plugin's."""
+HELD_OFF_HOLD: Final = Hold(3600.0, 300.0)
+"""The entity that holds the heating off not readable: its device may be away for a while."""
 AT_ONCE: Final = Hold(0.0, 0.0)
 COLD_HOLD: Final = Hold(3600.0, 0.0)
 """A cold zone without heat: told after an hour; one burn with its valve open clears it at once,
@@ -570,6 +577,16 @@ def _all_silent(snapshot: Snapshot | None) -> Condition:
     return Condition(IssueKey.ALL_SILENT.value, IssueKey.ALL_SILENT, value, VT_HOLD)
 
 
+def _held_off_unreadable(snapshot: Snapshot | None) -> Condition:
+    """The entity that holds the heating off is picked and cannot be read. The text does not name
+    it: the panel shows the repairs to every user."""
+    value: bool | None = None
+    if snapshot is not None:
+        value = snapshot.held_off_signal is Signal.UNREADABLE
+    key = IssueKey.HELD_OFF_UNREADABLE
+    return Condition(key.value, key, value, HELD_OFF_HOLD)
+
+
 def _served(snapshot: Snapshot, view: ZoneView) -> bool:
     """Whether the boiler runs for a call now with this zone's valve open."""
     return snapshot.decision.state.on and snapshot.boiler_on is True and view.result.open
@@ -588,6 +605,15 @@ def _cold(snapshot: Snapshot, view: ZoneView, control: ControlView | None) -> bo
     if use is None or shortage is None:
         return None
     return shortage >= VERY_COLD_K - SHORTFALL_TOLERANCE_K and not _served(snapshot, view)
+
+
+def _cold_key(snapshot: Snapshot) -> IssueKey:
+    """Which text a cold zone's repair has: that of a heating held off once it has been for as long
+    as the zone has to be cold."""
+    held_for_s = snapshot.held_for_s
+    if held_for_s is not None and held_for_s >= COLD_HOLD.raise_s:
+        return IssueKey.ZONE_COLD_HELD_OFF
+    return IssueKey.ZONE_COLD
 
 
 def _no_percent(view: ZoneView) -> bool | None:
@@ -685,7 +711,7 @@ def _zone(
         ),
         Condition(
             f"{ZONE_COLD}{uid}",
-            IssueKey.ZONE_COLD,
+            _cold_key(snapshot),
             None if unknown else _cold(snapshot, view, control),
             COLD_HOLD,
             zone,
@@ -731,6 +757,7 @@ def conditions(
     result.append(_no_valve_time(seen, control))
     result.append(_opening_unknown(seen))
     result.append(_all_silent(seen))
+    result.append(_held_off_unreadable(seen))
     result.append(
         Condition(
             IssueKey.SETTINGS_REPLACED.value,

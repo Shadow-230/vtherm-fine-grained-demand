@@ -43,7 +43,7 @@ boiler.
   while the changelog has no filed section. If the list cannot be read, the workflow stops. A
   refused tag drafts nothing and blocks no later tag. Otherwise the workflow writes the tag's
   version into the zip's manifest, then drafts the GitHub release, titled
-  `Zone Boiler Demand for Versatile Thermostat vX.Y.Z`: a pre-release for a beta or a release candidate,
+  `Zone Boiler Demand vX.Y.Z`: a pre-release for a beta or a release candidate,
   `[Unreleased]` as its notes (its wrapped lines joined, as GitHub shows every line break) with a
   link comparing it with the release before, and `vtherm_zone_boiler_demand.zip`. The owner
   edits the notes and publishes. A release made with GitHub's form gets the zip added, unless it

@@ -374,8 +374,11 @@ zaworu.
 
 Przekaźnik, który nie jest jeszcze załadowany przy starcie Home Assistanta, jest odczytywany jako
 zamknięty. Zawór albo sterowany klimatyzator, który nie jest jeszcze załadowany, ma stan nieznany, a
-jego strefa nie liczy się, dopóki VT go nie zgłosi. Jeden termostat z dwiema głowicami, z których
-jedną wyłączono ręcznie, zostawiając jej zawór otwarty, może liczyć się jako otwarty.
+jego strefa nie liczy się, dopóki VT go nie zgłosi. Strefa, której wszystkie głowice są wyłączone,
+liczy się jako zamknięta, cokolwiek zgłaszają ich zawory; gdy potrzebuje ciepła, jej kafelek mówi, że
+głowica jest wyłączona.
+Jeden termostat z dwiema głowicami, z których jedną wyłączono ręcznie, zostawiając jej zawór otwarty,
+może liczyć się jako otwarty.
 
 ### 4.4 Po restarcie
 
@@ -417,6 +420,10 @@ nastawy albo o ile watów prosi, kiedy ona sama albo strefy razem uruchamiają k
 będzie miała dość (według mocy: poniżej ilu watów kończy się wezwanie, dla stref razem albo dla jej
 własnych watów).
 
+Gdy „Dlaczego” mówi, że encja wybrana w ustawieniach wstrzymuje ogrzewanie, ani kafelki, ani zakładka nie
+mówią, do kiedy trwa wezwanie. Wskaźniki pokazują wtedy tylko, czego strefom trzeba do startu kotła, a
+kafelek na każdym termostacie też mówi o wstrzymaniu.
+
 **Zakładka „Zone Boiler Demand”** ma dwie strony. „Podgląd” pokazuje:
 
 - **Teraz**: odpowiedź i jej powód.
@@ -442,8 +449,8 @@ własnych watów).
 administratorów. „Wiele stref naraz” ([12.2](#122-strefy)) jest tylko w opcjach wtyczki. Każda strona ma
 własny przycisk „Zapisz” i działa od razu. Gdy jakiejś wartości nie da się użyć, nic się nie zapisuje, a
 strona mówi dlaczego. Gdy ustawienia zmieniono w międzyczasie gdzie indziej, też nic się nie zapisuje:
-strona odczytuje je jeszcze raz i wymienia to, co było wpisane. Encję pompy kotła strona tylko pokazuje;
-zmienisz ją w opcjach wtyczki.
+strona odczytuje je jeszcze raz i wymienia to, co było wpisane. Encję, która wstrzymuje ogrzewanie, i
+encję pompy kotła strona tylko pokazuje, każdą dopiero, gdy jest wybrana; zmienisz je w opcjach wtyczki.
 
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
@@ -534,6 +541,9 @@ encje wtyczki.
   inaczej mówi, że jakaś jest ustawiona. Przełączniki Home Assistant też udostępnia sam, a
   udostępniony przełącznik pompy asystent może włączać i wyłączać. Jeśli tego nie chcesz, przestań go
   udostępniać.
+- **Encja, która wstrzymuje ogrzewanie,** jest podawana tylko, gdy też jest udostępniona; inaczej
+  odpowiedź mówi, że jakaś jest ustawiona. Udostępniony przełącznik lub pomocnik asystent może włączać i
+  wyłączać. Jeśli tego nie chcesz, przestań go udostępniać.
 - **Strefa bez mechanizmu** jest opisana jako „Nie wybrano”.
 - **Żadnych starych liczb.** Gdy odpowiedź wtyczki jest za stara albo domu nie dało się ocenić,
   narzędzia nie podają żadnej liczby o strefach razem ani o wezwaniu.
@@ -592,7 +602,11 @@ przełączana jako kocioł centralny VT nie dostaje wezwania do chłodzenia.
 **Wtyczka decyduje**, dopóki działa: oceniła dom w ciągu ostatnich 2 minut. Jej odpowiedź, grzać
 albo nie grzać, jest tym, co VT dostaje, gdy pyta. Polecenia wysyła VT. Gdy przez chwilę nie może
 ocenić domu, jej ostatnia odpowiedź obowiązuje najwyżej 2 minuty, a „grzać” tylko wtedy, gdy VT mówi,
-że kocioł pracuje.
+że kocioł pracuje, a nic nie wstrzymuje ogrzewania.
+
+**Encja może wstrzymać ogrzewanie,** jeśli wybierzesz ją na stronie „Dom” ([12.1](#121-dom)). Zmienia
+tylko „grzać” na „nie grzać”, nigdy odwrotnie. Gdy decydują progi VT, decydują bez względu na to, co mówi
+ta encja.
 
 **Własne progi VT decydują** (liczba aktywnych urządzeń i moc), gdy wtyczka nie działa:
 
@@ -629,7 +643,7 @@ Gdy coś wymaga Twojej uwagi, wtyczka zgłasza naprawę w Naprawach Home Assista
 pojawia się dopiero wtedy, gdy ich przyczyna trwa już jakiś czas, więc krótkie zakłócenie niczego nie
 zgłosi: po 15 minutach te o VT, mocy stref, opóźnieniu i zaworach, po 5 minutach „Kocioł mógł zostać
 włączony”, po godzinie te o strefie, której danych nie da się użyć albo która wciąż jest dużo za
-zimna. Od razu pojawiają się: VT, który nie umie zapytać wtyczki, inna wtyczka na jej miejscu,
+zimna, oraz o encji wstrzymującej ogrzewanie, której nie da się odczytać. Od razu pojawiają się: VT, który nie umie zapytać wtyczki, inna wtyczka na jej miejscu,
 „Części ustawień nie dało się użyć”, „Wybierz, jak te strefy mają wołać kocioł” i wyłączony próg mocy.
 Naprawa znika sama, gdy przyczyna ustąpi; „Strefa ... ciągle prosi o ciepło” możesz też zamknąć sam
 ([7.1](#71-strefa-która-ciągle-prosi)). Naprawy strefy czekają, dopóki brakuje VT albo nie pozwala on
@@ -695,8 +709,13 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   nie jest wołany. Sprawdź termometry, ich baterie i łączność.
 - „Strefa ... jest dużo poniżej nastawy i nie dostaje ciepła”: od godziny kocioł ani razu nie pracował
   przy otwartym zaworze tej strefy, a brakuje jej 2 °C lub więcej. Strefa nie może wołać sama, potrzebuje za mało,
-  by uruchomić kocioł, albo jej zawór się nie otwiera lub zamyka się, zanim minie „Opóźnienie
-  załączenia”. Naprawa tylko informuje: wtyczka nie chroni strefy przed mrozem.
+  by uruchomić kocioł, jej zawór się nie otwiera lub zamyka się, zanim minie „Opóźnienie
+  załączenia”, albo ogrzewanie wstrzymuje encja wybrana w ustawieniach. Naprawa tylko informuje: wtyczka
+  nie chroni strefy przed mrozem.
+- „Strefa ... jest dużo poniżej nastawy, a ogrzewanie jest wstrzymane”: ta sama strefa, gdy wybrana
+  encja od godziny albo dłużej bez przerwy wstrzymuje ogrzewanie. Sprawdź, co wstrzymuje kocioł. Jeśli
+  encja jest włączona, gdy kocioł grzeje, albo tylko dlatego, że nic go nie woła, to zły wybór: wyczyść
+  pole na stronie „Dom” ([12.1](#121-dom)). Wtyczka nie chroni strefy przed mrozem.
 - „Nie można dotrzeć do strefy ...”: przeładuj VT; napraw wpis samego termostatu, jeśli pokazuje
   błąd.
 - „Strefa ... nie jest gotowa”: VT od dawna nie zgłosił jej gotowości, często to niedostępne
@@ -714,7 +733,7 @@ Dopóki trwa któraś z czterech ostatnich, wtyczka pomija strefę w wezwaniu ko
   (o jedną dziesiątą pełnej mocy lub więcej), ale jej zawór lub przekaźnik nigdy nie był otwarty na tyle długo, by kocioł ją
   ogrzał. Przy przekaźniku ustaw strefie w VT cykl 30 minut, przy grzejniku tak samo jak przy
   podłogówce: przekaźnik musi być włączony dłużej, niż wynosi „Opóźnienie załączenia”. Przy zaworze
-  sprawdź jego próg otwarcia w VT.
+  sprawdź jego próg otwarcia w VT. Przy głowicy sprawdź, czy jest włączona.
 - „Strefa ... nigdy nie zawoła kotła”: strefa jest włączona, ale VT nie podaje jej prośby o ciepło.
   Sprawdź termostat i jego urządzenia w VT.
 
@@ -722,6 +741,9 @@ Dopóki trwa któraś z czterech ostatnich, wtyczka pomija strefę w wezwaniu ko
 
 - „Części ustawień nie dało się użyć”: zapisane ustawienia, których nie dało się użyć, wróciły do
   domyślnych. Naprawa je wymienia, strefę po nazwie. Otwórz opcje; „Zapisz i zakończ” zapisuje wartości domyślne i naprawa znika.
+- „Nie da się odczytać encji, która wstrzymuje ogrzewanie”: od godziny wybranej encji nie ma albo nie ma
+  ona stanu. Nic teraz nie wstrzymuje ogrzewania: wtyczka decyduje jak bez niej. Wybierz encję ponownie na
+  stronie „Dom” albo wyczyść pole.
 
 ### 7.1 Strefa, która ciągle prosi
 
@@ -763,6 +785,8 @@ Uwagi do diagramu:
 - Gdy jej miejsce zajmuje inna wtyczka albo VT nie umie zapytać, progi decydują cały czas.
 - Po przerwie dłuższej niż 2 minuty wtyczka odpowiada znów, gdy jej sprawdzenia przechodzą bez
   przerwy przez 3 minuty. Pierwsze sprawdzenie po starcie odpowiada od razu.
+- Dopóki wybrana encja wstrzymuje ogrzewanie, odpowiedź to „Nie grzać”
+  ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 - „Grzać” i „Nie grzać” to odpowiedź wtyczki, a nie płomień: polecenie wysyła VT, a własne
   sterowanie kotła może je wstrzymać.
 
@@ -793,8 +817,8 @@ dlaczego:
   strefy razem wołają kocioł”, „Strefy potrzebują ciepła, ale razem jeszcze za mało, żeby uruchomić
   kocioł”,
   „Wezwanie trwa, ale przekaźniki jego stref są teraz wyłączone: nie grzać, aż któryś się włączy”, „Strefy
-  potrzebują ciepła, ale droga dla wody nie jest jeszcze gotowa”, „Żadna strefa, która może wołać, nie
-  potrzebuje ciepła”.
+  potrzebują ciepła, ale droga dla wody nie jest jeszcze gotowa”, „Strefy potrzebują ciepła, ale encja
+  wybrana w ustawieniach wstrzymuje ogrzewanie”, „Żadna strefa, która może wołać, nie potrzebuje ciepła”.
 - „Sterowanie”: czy VT idzie za wtyczką: „Versatile Thermostat pyta wtyczkę”, „Czekanie, aż
   Versatile Thermostat zapyta wtyczkę”, „Ten Versatile Thermostat nie umie zapytać wtyczki”, „W
   Versatile Thermostat decyduje inna wtyczka” albo „Kocioł centralny w Versatile Thermostat nie
@@ -831,6 +855,8 @@ czytać:
   różnice.
 - Strefa, która nie może sama wołać kotła, powoduje wzrost pierwszego licznika tam, gdzie progi VT
   nadal ją liczą.
+- Czasu, gdy encja wstrzymuje ogrzewanie, wtyczka nie porównuje i nie liczy w żadnym liczniku; zgodność
+  pokazuje „Nie porównano”. Nie liczy się on też strefie, która ciągle prosi ([7.1](#71-strefa-która-ciągle-prosi)).
 - Restart Home Assistanta albo wtyczki zachowuje sumy. Awaria albo zanik prądu może skasować
   ostatnie 10 minut. Opóźnienie załączenia w VT nie jest liczone.
 
@@ -843,8 +869,9 @@ strefa jest znów liczona. Atrybuty mówią, dlaczego:
 
 - „Mechanizm”: „według temperatury”, „według mocy” albo „Nie wybrano”.
 - „Udział w wezwaniu kotła”: na przykład „Woła kocioł”, „Liczy się razem z
-  innymi strefami”, „Potrzebuje ciepła, ale jej zawór jest zamknięty”, „Jej zawór jest otwarty, ale
-  nie na jej prośbę: nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale w VT brakuje progu
+  innymi strefami”, „Potrzebuje ciepła, ale jej zawór jest zamknięty”, „Potrzebuje ciepła, ale jej
+  głowica (lub inne urządzenie grzewcze) jest wyłączona”, „Jej zawór jest otwarty, ale nie na jej prośbę:
+  nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale w VT brakuje progu
   mocy albo jej mocy: jej waty się nie liczą” dotyczy strefy według mocy.
 - Według temperatury: „Własny próg (poniżej nastawy)” (przy takim braku woła sama) i „Ile zostało, aż będzie miała
   dość”.
@@ -866,6 +893,7 @@ dostają ciepła z kotła. „Brak ciepła” to stan „włączony” tego czuj
 Własna decyzja wtyczki od niego nie zależy.
 
 - Wyłącza się, gdy tylko VT włączy kocioł.
+- Gdy encja wstrzymuje ogrzewanie, włącza się tak jak po każdym zatrzymaniu.
 - Gdy VT wyłączy kocioł, woda jeszcze przez jakiś czas grzeje. Czujnik włącza się po ustawionych
   minutach, domyślnie 5. Jeśli wybierzesz encję pompy kotła, włącza się, gdy pompa stoi od minuty, a gdy
   pompa nigdy nie staje, po godzinie. Ustawienia są w [12.1](#121-dom).
@@ -901,8 +929,9 @@ VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI �
 
 ## 10. Jak często odświeżają się dane
 
-- Wtyczka sprawdza każdą strefę co **30 s** i około **5 s** po zmianie termostatu albo po końcu cyklu
-  VT. Zmiana progu mocy w VT nie wywołuje sprawdzenia: liczy się od najbliższego.
+- Wtyczka sprawdza każdą strefę co **30 s** i około **5 s** po zmianie termostatu, po zmianie stanu
+  encji, która wstrzymuje ogrzewanie, albo po końcu cyklu VT. Gdy ta encja się włącza, sprawdzenie jest od
+  razu. Zmiana progu mocy w VT nie wywołuje sprawdzenia: liczy się od najbliższego.
 
 - Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
   Dashboard i na jej kartach, odświeża się co **30 s**, a wykres co **5 minut**.
@@ -957,8 +986,9 @@ pyta wtyczkę, jego progi i liczone strefy.
 | „Próg” (strefy według temperatury) | 0,1 °C (0 do 2) | Gdy brakuje tyle, strefa o przeciętnej mocy sama uruchamia kocioł | Niżej: kocioł rusza wcześniej i częściej. Wyżej: w pokojach robi się chłodniej, zanim ruszy. Przy 0 uruchamia go każda strefa, której brakuje 0,05 °C lub więcej |
 | „Koniec powyżej nastawy o” (strefy według temperatury) | 0,1 °C (0 do 0,5) | Strefa woła, aż będzie o tyle powyżej nastawy | Wyżej: dłuższa praca, mniej startów, trochę cieplej w pokoju. Dopóki regulator trzyma pokój między startem a tym końcem, kocioł jest wołany |
 | „Jak długo brak musi trwać” (strefy według temperatury) | 0 minut (0 do 60) | Przez tyle czasu strefy muszą wystarczać, przy otwartym zaworze | Wyżej: krótki spadek niczego nie uruchomi, ale każda strefa czeka dłużej. Dochodzi do tego „Opóźnienie załączenia” z VT |
-| „Skąd wiadomo, że woda jeszcze grzeje” | „Podaję minuty”: 5 (0 do 60) albo „Encja mówi, że pompa pracuje” | Tylko dla czujnika „Brak ciepła z kotła” ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)), nigdy dla kotła | Za mało minut: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje. Encja, która nie jest włączona zawsze, gdy pompa pracuje: czujnik zmienia się w złej chwili |
 | „Histereza” (strefy według mocy) | 50 W (0 do 5000) | Wezwanie według mocy kończy się o tyle watów niżej, niż się zaczyna: poniżej progu mocy VT, a dla strefy „także sama, od podanej mocy” poniżej jej własnych watów | Większa: kocioł rzadziej rusza i staje, a grzeje dłużej. Mniejsza: staje wcześniej i może częściej ruszać. Przy 0 staje, gdy tylko waty spadną poniżej startu, jak przy progu samego VT. Tak duża jak próg albo większa: strefy trzymają wezwanie, aż żadna otwarta nie prosi |
+| „Encja, która wstrzymuje ogrzewanie” | puste: `binary_sensor`, `input_boolean` albo `switch` | Dopóki jest włączona, wtyczka nie woła kotła | Encja włączona, gdy kocioł grzeje, albo tylko dlatego, że nic go nie woła: kocioł mógłby nigdy nie ruszyć |
+| „Skąd wiadomo, że woda jeszcze grzeje” | „Podaję minuty”: 5 (0 do 60) albo „Encja mówi, że pompa pracuje” | Tylko dla czujnika „Brak ciepła z kotła” ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)), nigdy dla kotła | Za mało minut: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje. Encja, która nie jest włączona zawsze, gdy pompa pracuje: czujnik zmienia się w złej chwili |
 
 Im więcej stref według temperatury, tym prędzej uruchomią kocioł razem. Przy końcu 0 °C taka strefa
 woła, gdy brakuje jej 0,1 °C.
@@ -972,6 +1002,22 @@ nagłówkiem „Strefy, które wołają według mocy”. Przy progu 350 W i hist
 350 W, a staje poniżej 300 W. 50 W to tylko wartość na początek: zwiększ ją, gdy kocioł przy progu
 rusza i staje raz po raz. W przerwie przekaźnika pomaga tylko tam, gdzie inne otwarte strefy nadal
 proszą ([12.3](#123-który-mechanizm-dla-której-strefy)).
+
+**Gdy coś innego wstrzymuje ogrzewanie.** Pole jest opcjonalne. Jest dla kotła, którego sterownik czasem
+nie pozwala mu grzać: wybierz encję, która jest wtedy włączona, na przykład czujnik tego sterownika.
+Nigdy nie wybieraj takiej, która jest włączona, gdy kocioł grzeje, albo tylko dlatego, że nic go nie
+woła: kocioł mógłby nigdy nie ruszyć. Ani takiej, która reaguje na ciepłą wodę albo na własne krótkie
+przerwy kotła: każde „nie grzać” cofa wezwanie kotła, a VT odlicza „Opóźnienie załączenia” od nowa. Jeśli
+encja nigdy nie jest wyłączona tak długo, jak trwa to opóźnienie, kocioł nie ruszy. Własnych encji wtyczki
+nie da się wybrać.
+
+- **Wstrzymuje tylko „włączona”.** Wyłączona albo ze stanem, którego nie da się odczytać, niczego nie
+  wstrzymuje. Jeden wyjątek: gdy encji nie da się odczytać w czasie wstrzymania, trwa ono jeszcze około
+  dwóch minut, a potem wtyczka decyduje jak bez niej. Po restarcie albo przeładowaniu zaczyna od
+  tego, co encja mówi wtedy.
+- **Wezwanie trwa przez wstrzymanie.** Gdy się skończy, a strefy nadal potrzebują ciepła, kocioł
+  rusza, gdy któryś zawór jest otwarty i minie „Opóźnienie załączenia” z VT. Jeśli kocioł już pracował w tym wezwaniu, grzeje też strefy, które
+  są trochę za swoim startem, ale jeszcze nie u swojego końca.
 
 ### 12.2 Strefy
 
@@ -1169,12 +1215,15 @@ entities:
   zajrzyj do dziennika VT, do polecenia i do podtrzymania
   ([5](#5-połączenie-z-versatile-thermostat)).
 - **Zimna strefa nie uruchamia kotła.** Powód podaje jej czujnik „Prośba strefy …”: „Mechanizm”,
-  „Udział w wezwaniu kotła”, jej własny próg albo waty. Sprawdź, czy jej zawór jest otwarty dość długo,
-  czy może wołać sama i czy „Opóźnienie załączenia” nie wynosi 0 albo nie jest za długie. Przekaźnik
+  „Udział w wezwaniu kotła”, jej własny próg albo waty. Sprawdź, czy jej głowica jest włączona, czy jej
+  zawór jest otwarty dość długo, czy może wołać sama i czy „Opóźnienie załączenia” nie wynosi 0 albo nie jest za długie. Przekaźnik
   włączony za krótko nigdy go nie uruchomi: ustaw cykl 30 minut
   ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 - **Strefa według mocy nie uruchamia kotła.** Sprawdź, czy próg mocy w VT nie wynosi 0 i czy strefa ma
   wpisaną moc. Gdy jej moc jest mniejsza niż próg, podaj jej „Sama od” ([12.2](#122-strefy)).
+- **Kocioł nie jest wołany, a „Dlaczego” mówi, że encja wybrana w ustawieniach wstrzymuje
+  ogrzewanie.** To encja ze strony „Dom”. Sprawdź, co wstrzymuje kocioł. Jeśli encja jest włączona, gdy kocioł grzeje, albo tylko
+  dlatego, że nic go nie woła, wyczyść pole ([12.1](#121-dom)).
 - **Kocioł rusza zbyt często.** Każdemu przekaźnikowi daj cykl 30 minut, potem obejrzyj progi, próg mocy w
   VT, a przy strefach według mocy także histerezę ([12.1](#121-dom), [12.5](#125-jak-dobrać-próg)).
 - **Kocioł rusza w ciepłym domu.** Strefa według mocy prosi o ciepło powyżej nastawy:
@@ -1222,6 +1271,9 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
 - Po restarcie nic nie zostaje w pamięci: wezwanie zaczyna się od nowa.
 - Chłodzenie nie jest sterowane: w trybie „tylko chłodzenie” wtyczka mówi „nie grzać”.
 - Wtyczka nie widzi kotła, który nie poszedł za poleceniem VT.
+- Wtyczka nie pozna, że encja, która wstrzymuje ogrzewanie, to zły wybór.
+- Gdy zmienisz identyfikator tej encji, wybierz ją w opcjach jeszcze raz. Do tego czasu nic nie
+  wstrzymuje ogrzewania; po godzinie mówi o tym naprawa.
 - Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje.
   Encję można przemianować ręcznie.
 - Na stronach ustawień wtyczki wiersze, które pisze sama (lista sprawdzeń, lista stref, uwagi z Twoimi

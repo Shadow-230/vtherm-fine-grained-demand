@@ -722,3 +722,32 @@ def test_the_input_state_is_never_changed() -> None:
     is_rogue(state, at(5), P)
     cumulative(state)
     assert state == before
+
+
+# -- time in which nothing is counted (the heating held off) ---------------------------------------
+
+
+def test_held_time_is_neither_run_nor_asking_time() -> None:
+    """The interval before the hold counts as it was found; from then on the zone does neither."""
+    first = observe(RogueState(), result(1.0), 0.0, P)
+    held = observe(first, result(0.0), 60.0, P, counts=False)
+    assert (held.run_s, held.asked_s) == (60.0, 60.0)
+    assert (held.running, held.asking, held.latched) == (False, False, True)
+    held = observe(held, result(1.0), 120.0, P, counts=False)
+    back = observe(held, result(1.0), 180.0, P)
+    assert (back.run_s, back.asked_s, back.running, back.asking) == (60.0, 60.0, True, True)
+
+
+def test_a_demand_while_held_sets_no_latch() -> None:
+    held = observe(RogueState(), result(1.0), 0.0, P, counts=False)
+    assert (held.latched, held.asking) == (False, False)
+
+
+def test_a_standing_flag_stays_through_a_hold() -> None:
+    quick = replace(P, rogue_min_run_s=0.0, rogue_hold_s=0.0)
+    state = trace([1.0] * 3, params=quick)[-1]
+    since = state.over_since
+    for index in range(3, 200):
+        state = observe(state, result(1.0), MINUTE * index, quick, counts=False)
+    assert (state.over_since, state.run_s) == (since, 180.0)
+    assert is_rogue(state, MINUTE * 199, quick)

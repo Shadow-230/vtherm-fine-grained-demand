@@ -112,6 +112,8 @@ class ZoneRaw:
     """VT's verdict on the zone's emitter."""
     underlyings_unknown: object = None
     """True when one of the zone's underlyings is unknown."""
+    climates_off: object = None
+    """True when the zone is heated through climates and each is switched off or unavailable."""
     safety_delay_min: object = None
     """VT's safety delay for the zone, minutes."""
     config_read: object = None
@@ -136,6 +138,9 @@ class ZoneReading:
     temperature_recent: bool = False
     """Whether the temperature itself is within the age limit, whatever the zone's mode: for showing
     it. The decision uses ``given.fresh``, which a zone known not to heat has at any age."""
+    heads_off: bool = False
+    """Whether the zone's radiator heads, or its other climates, are all switched off: for saying
+    why it is shut. The decision uses ``given.opening``."""
 
 
 _UNKNOWN = ZoneInput(None, None, None, None, None, None, None, None)
@@ -287,4 +292,5 @@ def read(raw: ZoneRaw) -> ZoneReading:
         stale_limit_s=limit,
         delay_missing=delay_missing,
         temperature_recent=raw.current_c is not None and in_time,
+        heads_off=raw.climates_off is True and opening is False,
     )

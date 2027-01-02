@@ -28,7 +28,7 @@ while the evaluation failed. `zones` are sorted largest shortfall first, unknown
 | `heat-together.json` | Bedroom and Kitchen by power ask for 90 W each, 180 W of the 150 W together; Living room by temperature is 0.06 K short, 0.6 of its start, and adds nothing to them: heat `together`; all three joined; the boiler has not run |
 | `heat-alone.json` | Attic 0.8 K short calls alone (caller); Living room warm; heat `alone` |
 | `heat-lasting.json` | the boiler has run; Living room now 0.05 K above its setpoint, with its rest, and Bedroom by power at 100 W, where the sum still holds the call; both called; heat `lasting` |
-| `heat-roles.json` | one zone for each role but `no_power`: Attic calls, Bedroom adds, Kitchen closed, Nursery opening unknown, Hallway held open, Pantry warm, Cellar off (quiet), Loft without a way, Garden room by power without a request, Porch unlinked, Study silent; `entry-garage` not counted; repairs `way_missing` and Study's `zone_stale`; heat `alone` |
+| `heat-roles.json` | one zone for each role but `no_power` and `head_off`: Attic calls, Bedroom adds, Kitchen closed, Nursery opening unknown, Hallway held open, Pantry warm, Cellar off (quiet), Loft without a way, Garden room by power without a request, Porch unlinked, Study silent; `entry-garage` not counted; repairs `way_missing` and Study's `zone_stale`; heat `alone` |
 | `heat-control-taken.json` | Living room calls, but another decider is registered (`control` `taken`, repair `control_taken`); `ran` true: what runs is not known; heat `alone` |
 | `heat-empty-title.json` | one zone by power whose VT title is empty (the title is its id `entry-loft`); heat `alone` |
 | `heat-fahrenheit.json` | unit °F: Living room 1.0 K short calls, Bedroom 0.06 K short joined; heat `alone` |
@@ -42,6 +42,7 @@ while the evaluation failed. `zones` are sorted largest shortfall first, unknown
 | `idle-no-power.json` | VT's power threshold is off (0): Bathroom (by power, 200 W, calls alone from 300 W) and Bedroom (600 W, no watts of its own) cannot start the boiler; Hallway by temperature is 0.06 K short, 0.6 of the start; repair `power_threshold_missing` names Bedroom; idle `below_limit` |
 | `idle-too-short.json` | Living room is at its limit, but the need must last 30 minutes; idle `too_short` |
 | `idle-resting.json` | the boiler has run; the caller (Living room, by temperature, a relay) is in its pause and holds the call; the only open valve is Bedroom's, which may not call alone ("never"); idle `resting` |
+| `idle-held-off.json` | the boiler has run; then the entity of the option `held_off`, `input_boolean.heating_off`, is `on`: Living room (by temperature, 0.8 K short) and Bedroom (by power, 1000 W, asks for 300 W) hold the call, both valves open; idle `held_off` |
 | `idle-not-open.json` | Living room (by power) and Bedroom (by temperature) need heat, both closed; idle `not_open` |
 | `idle-opening-unknown.json` | Living room needs heat, its opening not known; Kitchen warm; idle `opening_unknown` |
 | `idle-all-silent.json` | Loft and Study both silent; repairs `all_silent` and `zone_stale` for both; idle `all_silent` |

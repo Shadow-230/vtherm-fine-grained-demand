@@ -20,8 +20,8 @@ from custom_components.vtherm_zone_boiler_demand.core import params as params_mo
 from custom_components.vtherm_zone_boiler_demand.core.params import (
     LEAST_POWER_W,
     NO_SAFETY_DELAY_S,
+    ON_OFF_DOMAINS,
     OWN_RANGE,
-    PUMP_DOMAINS,
     CheckParams,
     HeatParams,
     HouseParams,
@@ -35,9 +35,9 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     heat_errors,
     house_errors,
     least_shortage,
+    on_off_entity_ok,
     own_limit,
     own_limit_w,
-    pump_entity_ok,
     usable_threshold,
     weights,
     zone_errors,
@@ -853,7 +853,7 @@ def test_the_heat_params_are_frozen_and_take_no_other_field() -> None:
 
 
 def test_the_pump_domains_are_the_three_that_are_on_or_off() -> None:
-    assert PUMP_DOMAINS == ("binary_sensor", "input_boolean", "switch")
+    assert ON_OFF_DOMAINS == ("binary_sensor", "input_boolean", "switch")
 
 
 def test_the_overruns_range_is_zero_to_an_hour_and_the_pump_has_none() -> None:
@@ -952,27 +952,27 @@ WRONG_PUMPS: list[tuple[str, Any]] = [
 
 @pytest.mark.parametrize("value", VALID_PUMPS, ids=VALID_PUMPS)
 def test_a_pump_of_each_domain_is_valid(value: str) -> None:
-    assert pump_entity_ok(value) is True
+    assert on_off_entity_ok(value) is True
     assert heat_errors(HeatParams(pump_entity_id=value)) == []
 
 
 def test_each_pump_domain_has_a_valid_id() -> None:
-    for domain in PUMP_DOMAINS:
-        assert pump_entity_ok(f"{domain}.pump") is True
+    for domain in ON_OFF_DOMAINS:
+        assert on_off_entity_ok(f"{domain}.pump") is True
 
 
 @pytest.mark.parametrize(
     "value", [item[1] for item in WRONG_PUMPS], ids=[item[0] for item in WRONG_PUMPS]
 )
 def test_a_wrong_pump_is_not_ok_and_is_named_alone(value: Any) -> None:
-    assert pump_entity_ok(value) is False
+    assert on_off_entity_ok(value) is False
     assert heat_errors(HeatParams(pump_entity_id=value)) == ["pump_entity_id"]
 
 
 def test_no_pump_is_valid_for_the_params_though_it_is_no_entity_id() -> None:
-    """None is the default: the minutes count. ``pump_entity_ok`` itself judges an id."""
+    """None is the default: the minutes count. ``on_off_entity_ok`` itself judges an id."""
     assert heat_errors(HeatParams(pump_entity_id=None)) == []
-    assert pump_entity_ok(None) is False
+    assert on_off_entity_ok(None) is False
 
 
 def test_both_wrong_are_named_in_the_fields_order() -> None:
@@ -991,7 +991,7 @@ def test_the_heat_check_never_raises_on_anything() -> None:
     for value in weird:
         for other in weird:
             assert isinstance(heat_errors(HeatParams(overrun_s=value, pump_entity_id=other)), list)
-        assert isinstance(pump_entity_ok(value), bool)
+        assert isinstance(on_off_entity_ok(value), bool)
 
 
 def test_the_heat_settings_leave_the_other_classes_alone() -> None:

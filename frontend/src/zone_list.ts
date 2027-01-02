@@ -24,7 +24,7 @@ export interface ZoneListRow {
 }
 
 /** The roles of a zone that does not count, each with its words. */
-const STATUS: readonly string[] = ["closed", "opening_unknown", "held_open", "unsure", "no_way", "no_percent", "unreadable"];
+const STATUS: readonly string[] = ["closed", "head_off", "opening_unknown", "held_open", "unsure", "no_way", "no_percent", "unreadable"];
 
 /** What the row says of a zone beside its name. */
 function saidOf(zone: ZoneRow, view: View, t: Translate, language: string): { asks: string; under: string[] } {

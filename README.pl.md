@@ -90,6 +90,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   temperatury: 0,1 °C powyżej nastawy albo zawór zamknięty przez regulator. Według mocy: otwarte strefy
   razem proszą o mniej niż próg mocy minus histereza, którą ustawiasz (na początek 50 W), więc przy 350 W
   kocioł rusza od 350 W, a staje poniżej 300 W.
+- **Coś innego może wstrzymać ogrzewanie,** jeśli to wybierzesz: dopóki wskazana encja jest włączona,
+  wtyczka nie woła kotła.
 - **Grzać tylko przy otwartym zaworze:** wtyczka nie wzywa kotła, gdy VT zgłasza wszystkie zawory
   jako zamknięte. **Opóźnienie załączenia** w VT ustaw na czas, którego zawory potrzebują na
   otwarcie.

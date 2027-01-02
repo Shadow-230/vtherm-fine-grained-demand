@@ -201,10 +201,14 @@ function houseOf(value: unknown): HouseFigures | null {
   };
 }
 
+/** The roles of a zone that needs heat with no way for the water: its valve is shut or its radiator heads are
+ * switched off, or nobody knows whether it is open. */
+const SHUT_ROLES: readonly (string | null)[] = ["closed", "head_off", "opening_unknown"];
+
 /** Whether the zone counts now: it is open and adds something to a start, or it is in the running call, by
  * power not with a shut valve. */
 export function zoneCounts(zone: ZoneRow): boolean {
-  if (zone.role === "closed" || zone.role === "opening_unknown") return false;
+  if (SHUT_ROLES.includes(zone.role)) return false;
   if (zone.member !== null || zone.role === "calls") return true;
   return zone.role === "adds" && ((zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0) > 0;
 }

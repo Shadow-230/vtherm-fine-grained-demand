@@ -507,6 +507,12 @@ describe("zoneRowsOf", () => {
     expect(rows["Kitchen"]?.asks).toBe("zawór zamknięty");
   });
 
+  it("a zone whose radiator head is switched off says so beside its name, and under it what it asks for", () => {
+    const off = living({ role: "head_off", state: "asks", member: null, holds: false, fill: 0 });
+    expect(only(off)).toMatchObject({ asks: "head or device switched off", counts: false, under: ["1.2\u00a0°C missing"] });
+    expect(only(off, {}, pl, "pl")).toMatchObject({ asks: "głowica lub urządzenie wyłączone", counts: false, under: ["brakuje 1,2\u00a0°C"] });
+  });
+
   it("a zone that does not ask, is off or has its window open says so in a word", () => {
     const quiet = named("idle-nothing");
     expect(Object.fromEntries(Object.entries(quiet).map(([title, one]) => [title, [one.asks, one.under, one.counts]]))).toEqual({

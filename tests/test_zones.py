@@ -1073,6 +1073,7 @@ def test_a_raw_zone_has_exactly_the_planned_fields() -> None:
         "cycle_min",
         "device_active",
         "underlyings_unknown",
+        "climates_off",
         "safety_delay_min",
         "config_read",
         "thermostat_type",
@@ -1958,9 +1959,68 @@ async def test_every_head_off_the_zone_is_closed_though_a_valve_reports_open(
     assert raw.device_active is False
     assert raw.underlyings_unknown is False
     assert opening_of(raw) is False
+    assert read(raw).heads_off is True
+    runtime.is_device_active = False  # as VT 13 says it: the same words
+    assert read(read_zone(hass, link, now)).heads_off is True
     # the head is on again: the zone is open at the next reading
+    runtime.is_device_active = True
     runtime.underlying_diagnostics = (FakeUnderlying(observed_hvac_mode="heat"),)
     assert opening_of(read_zone(hass, link, now)) is True
+    assert read(read_zone(hass, link, now)).heads_off is False
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode="heat"),)},
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode=None),)},
+        {
+            "underlying_diagnostics": (
+                FakeUnderlying(observed_hvac_mode="off"),
+                FakeUnderlying(observed_hvac_mode="heat"),
+            )
+        },
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode=None, is_available=False),)},
+        {"underlying_diagnostics": ()},
+        {"underlying_diagnostics": ABSENT},
+        {"underlying_diagnostics": RuntimeError("broken")},
+        {"underlying_diagnostics": "off"},
+        {
+            "valve_diagnostics": (FakeValve(is_active=False),),
+            "underlying_diagnostics": (FakeUnderlying(observed_hvac_mode="off"),),
+        },
+    ],
+    ids=["on", "no-mode", "one-of-two", "gone", "none", "absent", "raises", "text", "own-valve"],
+)
+async def test_a_shut_zone_whose_heads_are_not_known_to_be_all_off_is_not_said_to_be_so(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, changes: dict[str, Any]
+) -> None:
+    """Negative: its valve is shut, and no word is said of a switched-off head."""
+    values = {"is_device_active": False, "hvac_action": "idle", **changes}
+    link, _runtime = trv_zone(hass, **values)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert opening_of(raw) is not True
+    assert read(raw).heads_off is False
+
+
+async def test_heads_that_cannot_be_asked_change_nothing_else_of_a_reading(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Negative: asked only for the words; a failure there is no read error."""
+    link, _runtime = trv_zone(
+        hass,
+        is_device_active=False,
+        hvac_action="idle",
+        underlying_diagnostics=(FakeUnderlying(observed_hvac_mode="off"),),
+    )
+    now = now_is(freezer)
+    plain = read_zone(hass, link, now)
+
+    def broken(_runtime: object) -> bool:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(zones_module, "_no_climate_on", broken)
+    assert read_zone(hass, link, now) == replace(plain, climates_off=False)
 
 
 @pytest.mark.parametrize("other", ["heat", "auto", "heat_cool", None, 5, "OFF "], ids=repr)

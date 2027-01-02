@@ -8,6 +8,25 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Something else can hold the heating off:** a new optional field on the page "Home", for a
+  `binary_sensor`, an `input_boolean` or a `switch`. While that entity is on, the plugin does not call the
+  boiler, and where zones need heat "Why" says so. Two repairs tell of an entity that cannot be read for an
+  hour and of a zone far too cold while the heating is held off. Before: nothing could hold it. It is empty
+  by default, so there is nothing to do after the update.
+
+### Fixed
+
+- **A zone that needs heat with its radiator head switched off says so.** The zone's tile, the house tile and the page
+  "Overview" name the head, also where its valve still reports open. Before: "Needs heat, but its valve
+  is closed". What the plugin decides does not change: such a zone did not call the boiler, and does not.
+- **With Versatile Thermostat 14 the line "Heating now" on the house tile,** shown while the plugin does not
+  decide, follows VT's own mark, so a thermostat whose valve is merely open is not listed. Before: every
+  thermostat with an open valve.
+
+## [0.1.0-rc.2] - 2026-12-31
+
+### Changed
+
 - **By power only zones with an open valve hold a call,** as only they start one. While a relay is in its
   pause, its zone's watts count neither in the sum nor for its own "Alone from", and "Power the zones ask
   for" leaves them out. Before: they held the call through the pause, so the boiler could heat on for a zone

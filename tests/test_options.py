@@ -64,6 +64,7 @@ HOME_DEFAULTS_SHOWN = {
     "overrun_by": "minutes",
     "overrun_min": round(HEAT.overrun_s / 60, 6),
     "pump_entity": None,
+    "held_off_entity": None,
 }
 
 RANGES: dict[str, tuple[float, float]] = {
@@ -108,6 +109,7 @@ def test_the_two_pages_hold_the_plans_fields() -> None:
         "overrun_by",
         "overrun_min",
         "pump_entity",
+        "held_off_entity",
     }
     assert {item.key for item in ZONE_FIELDS} == {
         "way",
@@ -129,9 +131,9 @@ def test_by_power_the_home_sets_the_hysteresis_alone() -> None:
     assert (field.unit, field.step_size, field.when) == (Unit.WATTS, 10, ())
 
 
-def test_the_section_by_power_stands_between_the_two_others() -> None:
+def test_the_home_pages_sections_in_their_order() -> None:
     sections = list(dict.fromkeys(item.section for item in FIELDS))
-    assert sections == [Section.TEMPERATURE, Section.POWER, Section.COMMON]
+    assert sections == [Section.TEMPERATURE, Section.POWER, Section.HELD_OFF, Section.COMMON]
 
 
 def test_when_a_zone_by_power_starts_the_boiler_is_one_choice_of_three() -> None:
@@ -842,6 +844,69 @@ def test_a_pump_chosen_but_not_picked_never_uses_the_stored_one() -> None:
 def test_a_key_absent_from_the_answers_stays_as_stored() -> None:
     options = {"house": {"limit_k": 0.4}, "heat": {"pump_entity_id": PUMP}}
     assert home(options) == options
+
+
+HOLD = "binary_sensor.boiler_hold"
+
+
+@pytest.mark.parametrize("entity", [HOLD, "input_boolean.heating_off", "switch.hold"])
+def test_the_entity_that_holds_the_heating_off_is_stored_and_removed(entity: str) -> None:
+    before = {"house": {"limit_k": 0.4}}
+    stored = home(before, held_off_entity=entity)
+    assert stored == {"house": {"limit_k": 0.4}, "held_off": {"entity_id": entity}}
+    assert settings_from_options(stored)[0].held_off.entity_id == entity
+    assert clean_options(stored) == (stored, ())
+    assert form_values(stored, Step.HOME)["held_off_entity"] == entity
+    assert home(stored) == stored  # an answer the page does not send keeps what is stored
+    assert home(stored, held_off_entity=None) == before
+    assert revision(stored) != revision(before)
+
+
+def test_options_from_before_the_field_hold_nothing_off() -> None:
+    settings, problems = settings_from_options({"heat": {"pump_entity_id": PUMP}})
+    assert (settings.held_off.entity_id, problems) == (None, ())
+    assert form_values({}, Step.HOME)["held_off_entity"] is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "problem"),
+    [
+        ("binary_sensor.boiler_hold", "held_off"),
+        ([HOLD], "held_off"),
+        (5, "held_off"),
+        ({"entity_id": "sensor.boiler_hold"}, "held_off.entity_id"),
+        ({"entity_id": "binary_sensor."}, "held_off.entity_id"),
+        ({"entity_id": [HOLD]}, "held_off.entity_id"),
+        ({"entity_id": 1}, "held_off.entity_id"),
+        ({"entity_id": True}, "held_off.entity_id"),
+    ],
+    ids=repr,
+)
+def test_a_wrong_stored_entity_is_named_and_holds_nothing_off(raw: object, problem: str) -> None:
+    options = {"held_off": raw, "house": {"limit_k": 0.3}}
+    cleaned, problems = clean_options(options)
+    assert (cleaned, problems) == ({"house": {"limit_k": 0.3}}, (problem,))
+    assert settings_from_options(options)[0].held_off.entity_id is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "own", "expected"),
+    [
+        (None, (), None),
+        (HOLD, (), None),
+        ("switch.ours", ("switch.ours",), "own_entity"),
+        ("sensor.boiler_hold", (), "wrong_entity"),
+        ("boiler_hold", (), "wrong_entity"),
+        (5, (), "wrong_entity"),
+        ([HOLD], (), "wrong_entity"),
+    ],
+    ids=repr,
+)
+def test_what_the_field_of_the_hold_refuses(
+    answer: object, own: tuple[str, ...], expected: str | None
+) -> None:
+    errors = form_errors({}, Step.HOME, {"held_off_entity": answer}, own_entities=own)
+    assert errors == ({} if expected is None else {"held_off_entity": expected})
 
 
 def test_the_revision_covers_the_zones() -> None:

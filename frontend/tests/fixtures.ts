@@ -16,6 +16,7 @@ import idle_all_off from "./fixtures/idle-all-off.json";
 import idle_all_silent from "./fixtures/idle-all-silent.json";
 import idle_below_limit from "./fixtures/idle-below-limit.json";
 import idle_custom_limits from "./fixtures/idle-custom-limits.json";
+import idle_held_off from "./fixtures/idle-held-off.json";
 import idle_no_power from "./fixtures/idle-no-power.json";
 import idle_no_zone_data from "./fixtures/idle-no-zone-data.json";
 import idle_no_zones from "./fixtures/idle-no-zones.json";
@@ -44,6 +45,7 @@ export const FIXTURES = {
   "idle-all-silent": idle_all_silent,
   "idle-below-limit": idle_below_limit,
   "idle-custom-limits": idle_custom_limits,
+  "idle-held-off": idle_held_off,
   "idle-no-power": idle_no_power,
   "idle-no-zone-data": idle_no_zone_data,
   "idle-no-zones": idle_no_zones,

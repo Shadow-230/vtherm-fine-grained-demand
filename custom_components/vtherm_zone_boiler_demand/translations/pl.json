@@ -42,6 +42,16 @@
               "hysteresis_w": "Kocioł staje o tyle poniżej progu (350 W i 50 W: poniżej 300 W); strefa „także sama, od podanej mocy” tak samo. Więcej: kocioł rusza rzadziej, ale grzeje dłużej. Tyle co próg lub więcej: aż żadna otwarta strefa nie prosi."
             }
           },
+          "held_off": {
+            "name": "Gdy coś innego wstrzymuje ogrzewanie",
+            "description": "Opcjonalne, dla kotła, którego sterownik czasem nie pozwala mu grzać. Dopóki encja jest włączona, wtyczka nie woła kotła.",
+            "data": {
+              "held_off_entity": "Encja, która wstrzymuje ogrzewanie"
+            },
+            "data_description": {
+              "held_off_entity": "Nie wybieraj takiej, która jest włączona, gdy kocioł grzeje albo gdy nic go nie woła: kocioł mógłby nigdy nie ruszyć. Gdy nie da się jej odczytać, wtyczka decyduje jak bez niej."
+            }
+          },
           "common": {
             "name": "Dla SmartPI: czy woda jeszcze grzeje",
             "description": "Praca kotła od tego nie zależy.",
@@ -109,7 +119,7 @@
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
       "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
-      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy.",
+      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz inną.",
       "not_given": "„{field}”: podaj moc w pełnych watach.",
       "own_not_all": "„{field}” nie pasuje do: {zones}. Niczego nie ustawiono. Zmień liczbę albo odznacz te strefy.",
       "no_percent": "Te strefy nie podają, o ile mocy proszą: {zones}. Niczego nie ustawiono. Odznacz je albo wybierz według temperatury."
@@ -143,6 +153,7 @@
               "not_alone": "Strefa, która nie może wołać sama, potrzebuje ciepła, ale inne potrzebują go za mało",
               "too_short": "Strefy potrzebują dość ciepła, ale jeszcze za krótko",
               "resting": "Wezwanie trwa, ale przekaźniki jego stref są teraz wyłączone: nie grzać, aż któryś się włączy",
+              "held_off": "Strefy potrzebują ciepła, ale encja wybrana w ustawieniach wstrzymuje ogrzewanie",
               "not_open": "Strefy potrzebują ciepła, ale droga dla wody nie jest jeszcze gotowa",
               "opening_unknown": "Strefy potrzebują ciepła, ale nie wiadomo, czy jakiś zawór jest otwarty: nie grzać",
               "all_silent": "Żaden termometr się nie odzywa: nie grzać, aż któryś się odezwie",
@@ -301,6 +312,7 @@
               "held_open": "Jej zawór jest otwarty, ale nie na jej prośbę: nie liczy się",
               "no_power": "Potrzebuje ciepła, ale w VT brakuje progu mocy albo jej mocy: jej waty się nie liczą",
               "closed": "Potrzebuje ciepła, ale jej zawór jest zamknięty",
+              "head_off": "Potrzebuje ciepła, ale jej głowica (lub inne urządzenie grzewcze) jest wyłączona",
               "opening_unknown": "Potrzebuje ciepła; nie wiadomo, czy jej zawór jest otwarty",
               "warm": "Dość ciepło, nie woła",
               "quiet": "Nie potrzebuje ciepła",
@@ -471,6 +483,10 @@
       "title": "Żaden termometr się nie odzywa",
       "description": "Żadna działająca strefa nie ma świeżej temperatury, więc kocioł nie jest wołany i dom może wystygnąć. Sprawdź termometry, ich baterie i łączność."
     },
+    "held_off_unreadable": {
+      "title": "Nie da się odczytać encji, która wstrzymuje ogrzewanie",
+      "description": "Od godziny encji wybranej w ustawieniach wtyczki, na stronie „Dom”, nie ma albo nie ma ona stanu. Nic teraz nie wstrzymuje ogrzewania: wtyczka decyduje jak bez niej. Wybierz ją tam ponownie albo wyczyść pole."
+    },
     "settings_replaced": {
       "title": "Części ustawień nie dało się użyć",
       "description": "Części zapisanych ustawień nie dało się użyć i wróciły do domyślnych: {settings}. Otwórz opcje wtyczki: menu wskazuje, których części to dotyczy; „Zapisz i zakończ” zapisuje wartości domyślne i ta naprawa znika."
@@ -497,7 +513,11 @@
     },
     "zone_cold": {
       "title": "Strefa {zone} jest dużo poniżej nastawy i nie dostaje ciepła",
-      "description": "Od godziny kocioł ani razu nie pracował przy otwartym zaworze tej strefy. Możliwe przyczyny: strefa nie może wołać go sama, jej własny próg albo moc „Sama od” jest za wysoka, według mocy sama nie osiąga progu mocy z Versatile Thermostat albo jej zawór się nie otwiera lub zamyka się, zanim minie „Opóźnienie załączenia” w Versatile Thermostat. Sprawdź zawór tej strefy i jej ustawienia we wtyczce; przy wołaniu według mocy możesz wybrać dla niej „także sama, od podanej mocy”. Wtyczka nie chroni jej przed mrozem."
+      "description": "Od godziny kocioł ani razu nie pracował przy otwartym zaworze tej strefy. Możliwe przyczyny: strefa nie może wołać go sama, jej własny próg albo moc „Sama od” jest za wysoka, według mocy sama nie osiąga progu mocy z Versatile Thermostat albo jej zawór się nie otwiera lub zamyka się, zanim minie „Opóźnienie załączenia” w Versatile Thermostat, albo ogrzewanie wstrzymuje encja wybrana w ustawieniach. Sprawdź zawór tej strefy i jej ustawienia we wtyczce; przy wołaniu według mocy możesz wybrać dla niej „także sama, od podanej mocy”. Wtyczka nie chroni jej przed mrozem."
+    },
+    "zone_cold_held_off": {
+      "title": "Strefa {zone} jest dużo poniżej nastawy, a ogrzewanie jest wstrzymane",
+      "description": "Od godziny albo dłużej encja wybrana w ustawieniach wtyczki wstrzymuje ogrzewanie, więc kocioł nie jest wołany i strefa {zone} nie dostaje ciepła. Sprawdź, co wstrzymuje kocioł. Jeśli encja jest włączona, gdy kocioł grzeje, albo tylko dlatego, że nic go nie woła, to zły wybór: wyczyść pole na stronie „Dom”. Wtyczka nie chroni strefy przed mrozem."
     },
     "zone_rogue": {
       "title": "Strefa {zone} ciągle prosi o ciepło",
@@ -516,7 +536,7 @@
     },
     "zone_never_open": {
       "title": "Strefa {zone} prosi o ciepło, ale jej zawór lub przekaźnik działa za krótko",
-      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór jest otwarty albo przekaźnik włączony za krótko, by kocioł ją ogrzał. Przy przekaźniku, do grzejnika tak samo jak do podłogówki, ustaw strefie w Versatile Thermostat cykl 30 minut: przekaźnik musi być włączony dłużej, niż wynosi tam „Opóźnienie załączenia”. Przy zaworze sprawdź jego próg otwarcia w Versatile Thermostat."
+      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór jest otwarty albo przekaźnik włączony za krótko, by kocioł ją ogrzał. Przy przekaźniku, do grzejnika tak samo jak do podłogówki, ustaw strefie w Versatile Thermostat cykl 30 minut: przekaźnik musi być włączony dłużej, niż wynosi tam „Opóźnienie załączenia”. Przy zaworze sprawdź jego próg otwarcia w Versatile Thermostat. Przy głowicy sprawdź, czy jest włączona."
     },
     "zone_no_rule": {
       "title": "Strefa {zone} nigdy nie zawoła kotła",
@@ -563,6 +583,16 @@
             },
             "data_description": {
               "hysteresis_w": "Kocioł staje o tyle poniżej progu (350 W i 50 W: poniżej 300 W); strefa „także sama, od podanej mocy” tak samo. Więcej: kocioł rusza rzadziej, ale grzeje dłużej. Tyle co próg lub więcej: aż żadna otwarta strefa nie prosi."
+            }
+          },
+          "held_off": {
+            "name": "Gdy coś innego wstrzymuje ogrzewanie",
+            "description": "Opcjonalne, dla kotła, którego sterownik czasem nie pozwala mu grzać. Dopóki encja jest włączona, wtyczka nie woła kotła.",
+            "data": {
+              "held_off_entity": "Encja, która wstrzymuje ogrzewanie"
+            },
+            "data_description": {
+              "held_off_entity": "Nie wybieraj takiej, która jest włączona, gdy kocioł grzeje albo gdy nic go nie woła: kocioł mógłby nigdy nie ruszyć. Gdy nie da się jej odczytać, wtyczka decyduje jak bez niej."
             }
           },
           "common": {
@@ -632,7 +662,7 @@
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
       "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
-      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy.",
+      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz inną.",
       "not_given": "„{field}”: podaj moc w pełnych watach.",
       "own_not_all": "„{field}” nie pasuje do: {zones}. Niczego nie ustawiono. Zmień liczbę albo odznacz te strefy.",
       "no_percent": "Te strefy nie podają, o ile mocy proszą: {zones}. Niczego nie ustawiono. Odznacz je albo wybierz według temperatury."

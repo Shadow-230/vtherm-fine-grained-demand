@@ -1,6 +1,6 @@
 """The plugin's configuration: adding it, and its options.
 
-Both flows are a menu of two pages — Home (the limits of the whole home) and Zones (a list of the
+Both flows are a menu of two pages — Home (the settings of the whole home) and Zones (a list of the
 zones VT's central boiler counts, each with a page of its own). Where there are several, the list
 leads to a page that sets many of them at once, group after group: it opens with nothing ticked and
 nothing chosen, and is shown again after each group. Each page returns once its checks pass;
@@ -61,7 +61,7 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
 from .core.params import (
-    PUMP_DOMAINS,
+    ON_OFF_DOMAINS,
     HouseParams,
     Way,
     ZoneSettings,
@@ -78,6 +78,7 @@ from .options import (
     BY_ENTITY,
     CELSIUS,
     FIELDS,
+    HELD_OFF_ENTITY,
     MANY_FIELDS,
     OVERRUN_BY,
     WAY,
@@ -368,7 +369,7 @@ def field_entry(
     selector: BooleanSelector | EntitySelector | NumberSelector | SelectSelector
     if item.entity:
         selector = EntitySelector(
-            EntitySelectorConfig(domain=list(PUMP_DOMAINS), exclude_entities=sorted(excluded))
+            EntitySelectorConfig(domain=list(ON_OFF_DOMAINS), exclude_entities=sorted(excluded))
         )
         suggested = None if value is None else {"suggested_value": value}
         return (
@@ -897,10 +898,10 @@ class _Parts(ConfigEntryBaseFlow):
         return await self.async_step_home()
 
     async def async_step_home(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The limits of the whole home, and how the overrun is told: refused with its error and
-        the typed values kept, or applied and confirmed. The answer is read in the unit of the
-        form that was shown. Home Assistant sends an emptied entity field as absent, which here
-        means removed."""
+        """The limits of the whole home, what holds the heating off, and how the overrun is told:
+        refused with its error and the typed values kept, or applied and confirmed. The answer is
+        read in the unit of the form that was shown. Home Assistant sends an emptied entity field
+        as absent, which here means removed."""
         degrees = degrees_of(self.hass)
         offer = zones_offer(self.hass)
         candidate: Mapping[str, Any] = self._options
@@ -908,6 +909,7 @@ class _Parts(ConfigEntryBaseFlow):
         if user_input is not None:
             asked = self._shown_degrees or degrees
             answers = flatten_answers(user_input)
+            answers.setdefault(HELD_OFF_ENTITY, None)
             if answers.get(OVERRUN_BY) == BY_ENTITY:
                 answers.setdefault("pump_entity", None)
             errors = form_errors(

@@ -150,6 +150,7 @@ def test_a_raw_reading_knows_nothing_by_default() -> None:
         "cycle_min",
         "device_active",
         "underlyings_unknown",
+        "climates_off",
         "safety_delay_min",
         "config_read",
         "thermostat_type",
@@ -181,6 +182,7 @@ def test_the_reading_is_frozen() -> None:
         "stale_limit_s",
         "delay_missing",
         "temperature_recent",
+        "heads_off",
     ]
 
 
@@ -1327,6 +1329,26 @@ def test_a_closed_emitter_with_an_unknown_underlying_is_unknown(unknown: object)
     """Negative: VT folds an unknown into "not active"; the opening is then not known to be closed,
     and only ``False`` for "unknown underlyings" says it is."""
     assert reading_of(device_active=False, underlyings_unknown=unknown).given.opening is None
+
+
+def test_heads_all_off_are_said_only_of_a_zone_known_to_be_shut() -> None:
+    assert reading_of(climates_off=True).heads_off is True
+    assert reading_of().heads_off is False
+    for changes in (
+        {"device_active": True},
+        {"device_active": None},
+        {"underlyings_unknown": True},
+    ):
+        assert reading_of(climates_off=True, **changes).heads_off is False, changes
+    for unread in ({"linked": False}, {"read_error": True}):
+        assert reading_of(climates_off=True, **unread).heads_off is False, unread
+
+
+@pytest.mark.parametrize("off", [None, False, 1, "off", "True", [True]], ids=repr)
+def test_only_true_says_that_the_heads_are_off_and_nothing_else_is_read_by_it(off: object) -> None:
+    """Negative: a wrong type says nothing; and the core's input never depends on it."""
+    assert reading_of(climates_off=off) == reading_of()
+    assert reading_of(climates_off=True).given == reading_of().given
 
 
 @pytest.mark.parametrize("active", [None, "on", 1, 0, "True", [True], 1.0], ids=repr)

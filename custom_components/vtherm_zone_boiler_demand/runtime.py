@@ -1,17 +1,18 @@
 """The house's loop: read every zone, step the core, keep the answer, and have VT follow it.
 
-Every 30 seconds, and — debounced 5 seconds — at a state change of a zone's climate, at a link
-created or removed and at the end of a VT control cycle, the runtime reads each counted zone,
-steps it, observes the two checks (the zone that keeps asking, the zone that can never call),
-decides, and keeps the result as a snapshot. A link never evaluates inside VT's calls: it only
-schedules an evaluation for the next turn of the event loop.
+Every 30 seconds, and — debounced 5 seconds — at a state change of a zone's climate or of the
+entity that holds the heating off, at a link created or removed and at the end of a VT control
+cycle, the runtime reads that entity and each counted zone, steps it, observes the two checks (the
+zone that keeps asking, the zone that can never call), decides, and keeps the result as a snapshot.
+Where a hold begins it does not wait for the debounce. A link never evaluates inside VT's calls: it
+only schedules an evaluation for the next turn of the event loop.
 
 **The answer** (``core/answer.py``) is that of the last evaluation that could judge the house. One
 that raised, that found the plugin's own settings or clock unusable, or that was **blind** — VT
 does not take the plugin's links, or no counted zone at all can be read — judges nothing: the last
 answer stands until it is too old, then there is none and VT's thresholds decide; but "heat" stands
-only while VT says that the boiler runs, else it becomes "no heat". Silent sensors are not
-blindness: such a zone does not ask. The core is told what VT is told.
+only while VT says that the boiler runs and nothing else holds the heating off, else it becomes "no
+heat". Silent sensors are not blindness: such a zone does not ask. The core is told what VT is told.
 
 **VT follows.** The command VT gets when it asks is the answer at that moment, from memory, its
 age measured then. VT asks only when something changes on its side, so after every evaluation,
@@ -27,6 +28,11 @@ counts its delay from the opening of the valve.
 **Two clocks.** The zones, the house, the answer and VT's questions are timed on one monotonic
 clock, so a time of day corrected in between makes no valve look open for longer than it is. The
 time of day is for the age of what VT reports, the two checks, the comparison and what is shown.
+
+**Held off.** One entity the user may pick holds the heating off while it is on
+(``core/held_off.py``): what would be "heat" is "no heat" then. The time held is not compared and
+does not count for the zone that keeps asking. A hold is not kept across a restart or a reload, nor
+from one entity to another.
 
 Each evaluation also sets the answer beside what VT's own thresholds would decide
 (``core/compare.py``), where VT asks.
@@ -47,7 +53,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from homeassistant.const import EVENT_COMPONENT_LOADED
+from homeassistant.const import EVENT_COMPONENT_LOADED, STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
@@ -66,12 +72,14 @@ from .core.answer import (
 from .core.compare import Agreement, CompareState, observe_compare
 from .core.heat import HeatState
 from .core.heat import asked as after_question
+from .core.held_off import HeldOff, Signal, follow, held_for
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
 from .core.params import ZoneParams, ZoneSettings, usable_power, weights
 from .core.reading import Problem, ZoneRaw, ZoneReading, read
 from .core.rogue import RogueState, cumulative, is_rogue, observe
 from .core.zone import Block, ZoneResult, ZoneState, step_zone
+from .held_off import held_off_signal
 from .options import Settings as Settings
 from .vt_boundary import (
     BoilerDecider,
@@ -174,6 +182,12 @@ class Snapshot:
     threshold_w: float | None = None
     """VT's power threshold in watts, as the house was judged with: the last one read. 0: off;
     None: never read."""
+    held_off: bool = False
+    """Whether something else held the heating off, as the house was judged with."""
+    held_for_s: float | None = None
+    """For how long it had, without a break; None while it did not."""
+    held_off_signal: Signal = Signal.NOT_SET
+    """What the entity picked for it said."""
 
 
 class ControlState(StrEnum):
@@ -478,6 +492,10 @@ class ZbdRuntime:
         """VT's power threshold as last told."""
         self._total_w = 0.0
         """The power of all counted zones, as last read."""
+        self._held_off = HeldOff()
+        """Whether something else holds the heating off, as last judged."""
+        self._held_off_id: str | None = None
+        """The entity that was judged by."""
         self._boiler = HeatState()
         """VT's last command to the boiler, from its questions."""
         self._start_seen: float | None = None
@@ -626,12 +644,19 @@ class ZbdRuntime:
         # be told while it has no central boiler)
         return control in (ControlState.UNSUPPORTED, ControlState.TAKEN)
 
-    def _unjudged(self, answered: AnswerState) -> AnswerState:
+    def _unjudged(self, answered: AnswerState, held_off: bool) -> AnswerState:
         """The answer after an evaluation that could judge nothing: a "heat" stands only while VT
-        says that the boiler runs, and no longer than any other answer."""
-        if answered.heat is True and self._boiler.boiler is not True:
+        says that the boiler runs and the heating is not ``held_off``, and no longer than any other
+        answer."""
+        if answered.heat is True and (held_off or self._boiler.boiler is not True):
             return replace(answered, heat=False)
         return answered
+
+    def _is_held_off(self) -> bool:
+        """Whether the heating is held off where an evaluation failed: as last judged, or by what
+        the entity says now."""
+        picked = self._settings.held_off.entity_id
+        return self._held_off.on or held_off_signal(self._hass, picked) is Signal.ON
 
     def _unanswered(self) -> bool:
         """Whether VT has taken requests and asked nothing since, for ``FOLLOW_MARGIN_S``. VT's
@@ -829,7 +854,7 @@ class ZbdRuntime:
         try:
             self._evaluate()
         except Exception:
-            self._answered = self._unjudged(self._answered)
+            self._answered = self._unjudged(self._answered, self._is_held_off())
             heating = answer_at(self._answered, self._now()) is True
             self._house = replace(self._house, heating=heating)
             self._failed = True
@@ -944,6 +969,11 @@ class ZbdRuntime:
         threshold_w = threshold.watts if threshold is not None else None
         weight_of = weights({zone.unique_id: zone.power_w for zone in every if zone.counted})
         boiler_on = self._boiler_on()
+        picked = settings.held_off.entity_id
+        signal = held_off_signal(hass, picked)
+        held_off = follow(
+            self._held_off if picked == self._held_off_id else HeldOff(), signal, clock
+        )
 
         states: dict[str, ZoneState] = {}
         rogue: dict[str, RogueState] = {}
@@ -969,11 +999,16 @@ class ZbdRuntime:
             result = step_zone(before, reading.given, params, clock)
             chosen = settings.zone_of(uid)
             calls[uid] = ZoneCall(
-                result, chosen, weight_of[uid], zone.has_percent is not False, zone.power_w
+                result,
+                chosen,
+                weight_of[uid],
+                has_percent=zone.has_percent is not False,
+                power_w=zone.power_w,
+                heads_off=reading.heads_off,
             )
             checked = self._rogue.get(uid, RogueState())
             if chosen.may_call:
-                rogue[uid] = observe(checked, result, t, settings.checks)
+                rogue[uid] = observe(checked, result, t, settings.checks, counts=not held_off.on)
             else:
                 # Not observed while it may not call alone: the totals stay, the count goes on
                 # once it may again, and no hour over the share runs.
@@ -999,16 +1034,17 @@ class ZbdRuntime:
                     has_percent=zone.has_percent,
                 )
             )
-        house = HouseInput(calls, boiler_on, self._off_taken(), threshold_w)
+        house = HouseInput(calls, boiler_on, self._off_taken(), threshold_w, held_off.on)
         decision = decide(self._house, house, settings.house, clock)
         blind = _is_blind(registered, views)
         answered = self._answered
         if not blind and not _at_fault(decision, views):
             answered = judged(answered, decision.outcome is Outcome.HEAT, clock)
         else:
-            answered = self._unjudged(answered)
+            answered = self._unjudged(answered, held_off.on)
         answer = _outcome_of(answer_at(answered, clock))
-        compare = observe_compare(self._compare, answer, self._thresholds(), t)
+        compared = None if held_off.on else answer
+        compare = observe_compare(self._compare, compared, self._thresholds(), t)
         snapshot = Snapshot(
             at=t,
             decision=decision,
@@ -1019,16 +1055,22 @@ class ZbdRuntime:
             compare=compare,
             boiler_on=boiler_on,
             threshold_w=threshold_w,
+            held_off=held_off.on,
+            held_for_s=held_for(held_off, clock),
+            held_off_signal=signal,
         )
-        tracked = frozenset(view.entity_id for view in views if view.entity_id is not None)
+        climates = frozenset(view.entity_id for view in views if view.entity_id is not None)
         totals = _totals_data(rogue, never, compare)
         house_line, zone_lines, log = self._log_lines(snapshot, answer, len(every))
-        self._track(tracked)
+        if held_off.on is not self._held_off.on:
+            log.append(("The heating is held off by the entity chosen: %s", (held_off.on,)))
+        self._track(climates if picked is None else climates | {picked})
 
         # The commit: nothing below can fail.
         self._zones, self._rogue, self._never = states, rogue, never
         self._house = replace(decision.state, heating=answer is Outcome.HEAT)
         self._valve_s, self._threshold, self._total_w = valve_s, threshold, total_w
+        self._held_off, self._held_off_id = held_off, picked
         self._answered, self._blind = answered, blind
         self._compare = compare
         self._snapshot = snapshot
@@ -1112,7 +1154,7 @@ class ZbdRuntime:
             try:
                 unsub()
             except Exception:
-                _LOGGER.debug("Could not stop following the zones' states", exc_info=True)
+                _LOGGER.debug("Could not stop following the entities' states", exc_info=True)
 
     def _call_listeners(self) -> None:
         for update in list(self._listeners):
@@ -1171,8 +1213,17 @@ class ZbdRuntime:
         self.async_evaluate()
 
     @callback
-    def _on_state_change(self, _event: Event[EventStateChangedData]) -> None:
+    def _on_state_change(self, event: Event[EventStateChangedData]) -> None:
         """Home Assistant calls this inside the state write (VT's, for a zone's climate): the
         evaluation is only requested for the next turn of the event loop, never run inline. A
-        call that comes after stop does nothing (``async_request_evaluation``)."""
+        call that comes after stop does nothing (``async_request_evaluation``). Of the entity that
+        holds the heating off a change of attributes alone asks for nothing, and no debounce lets
+        a "heat" stand once it is on."""
+        if event.data["entity_id"] == self._held_off_id:
+            old, new = event.data["old_state"], event.data["new_state"]
+            if old is not None and new is not None and old.state == new.state:
+                return
+            if new is not None and new.state == STATE_ON and self._answered.heat is True:
+                self._hass.loop.call_soon(self.async_evaluate)
+                return
         self._hass.loop.call_soon(self.async_request_evaluation)

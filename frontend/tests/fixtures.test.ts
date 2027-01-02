@@ -29,6 +29,7 @@ const LIST: readonly string[] = [
   "idle-below-limit",
   "idle-too-short",
   "idle-resting",
+  "idle-held-off",
   "idle-not-open",
   "idle-opening-unknown",
   "idle-all-silent",
@@ -42,7 +43,7 @@ const LIST: readonly string[] = [
   "defer-not-readable",
 ];
 
-const ROLES = ["calls", "adds", "held_open", "closed", "opening_unknown", "warm", "quiet", "unsure", "no_percent", "no_power", "unreadable", "no_way"];
+const ROLES = ["calls", "adds", "held_open", "closed", "head_off", "opening_unknown", "warm", "quiet", "unsure", "no_percent", "no_power", "unreadable", "no_way"];
 
 describe("the shared answers are described", () => {
   it("each file has its line in the README, and each line its file", () => {
@@ -196,6 +197,7 @@ describe("what the panel says of each shared answer", () => {
     ["idle-no-power", "The boiler is not called", "below_limit"],
     ["idle-too-short", "The boiler is not called", "too_short"],
     ["idle-resting", "The boiler is not called", "resting"],
+    ["idle-held-off", "The boiler is not called", "held_off"],
     ["idle-not-open", "The boiler is not called", "not_open"],
     ["idle-opening-unknown", "The boiler is not called", "opening_unknown"],
     ["idle-all-silent", "The boiler is not called", "all_silent"],
@@ -227,6 +229,7 @@ describe("what the panel says of each shared answer", () => {
     ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
     ["idle-resting", [["By temperature", "heating", "starts at the mark, the call goes on"]]],
+    ["idle-held-off", [["By power", "300\u00a0W", FROM_150], ["By temperature", "enough", MARK]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
     ["idle-no-zones", []],
     ["idle-no-zone-data", [["By temperature", "not known", MARK]]],
@@ -250,6 +253,40 @@ describe("what the panel says of each shared answer", () => {
     expect(house("idle-resting").head.icon).toBe("pause");
   });
 
+  it("idle-held-off: nothing says that the zones are heated or how long the call goes on", () => {
+    expect(house("idle-held-off").limits).toEqual([]);
+    expect(house("idle-held-off").head.icon).toBe("pause");
+    expect(zone("idle-held-off", "living").limits).toEqual(["Starts the boiler by itself from 0.1\u00a0°C below its setpoint"]);
+    expect(zone("idle-held-off", "bedroom").limits.join()).not.toMatch(/call goes on|hold the call|Holds the call/);
+    for (const name of ["living", "bedroom"]) {
+      expect(zone("idle-held-off", name).note).toBe("The entity chosen in the settings holds the heating off");
+    }
+    expect(zone("idle-resting", "living").note).toBeNull();
+    const others = viewOf(answerOf("idle-held-off", { others: ["entry-garage"] }));
+    expect(zoneCard({ kind: "view", view: others }, "entry-garage", t, "en").note).toBeNull();
+  });
+
+  it.each(LANGUAGES)("idle-held-off (%s): the gauges are as before a burn, the start stays marked", (language) => {
+    const words = translator(language);
+    const view = viewOf(answerOf("idle-held-off"));
+    const held = gaugesOf(view, words, language);
+    expect(held?.heading).toBe(words("dashboard.overview.near"));
+    for (const one of held?.list ?? []) {
+      expect(one.start).toBe(0.5);
+      for (const key of ["ran", "warming", "warming_said"]) expect(`${one.value} ${one.caption ?? ""} ${one.label}`).not.toContain(words(`dashboard.overview.gauge.${key}`));
+    }
+    // The same answer without the hold words the call that goes on.
+    const on = gaugesOf(viewOf(answerOf("idle-held-off", { reason: "resting" })), words, language);
+    expect(on?.heading).toBe(words("dashboard.overview.until"));
+    expect(on?.list.map((one) => one.value)).toContain(words("dashboard.overview.gauge.warming"));
+  });
+
+  it("idle-held-off before the boiler has run: the call is said not to have started", () => {
+    const house = { ...(answerOf("idle-held-off")["house"] as object), ran: false };
+    const card = houseCard({ kind: "view", view: viewOf(answerOf("idle-held-off", { house })) }, VT_SILENT, t, "en");
+    expect(card.limits).toEqual(["The boiler has not started yet: the call is taken back at once when the need goes."]);
+  });
+
   it("heat-together: a call the boiler has not started yet, and each zone with what it asks for", () => {
     expect(house("heat-together").limits).toEqual(["The boiler has not started yet: the call is taken back at once when the need goes."]);
     expect(house("heat-together").zones?.counted).toEqual(["Bedroom (90\u00a0W)", "Kitchen (90\u00a0W)", "Living room (0.06\u00a0°C missing)"]);
@@ -260,6 +297,7 @@ describe("what the panel says of each shared answer", () => {
       counted: ["Bedroom (90\u00a0W)", "Attic (0.8\u00a0°C missing)"],
       total: 11,
       closed: ["Kitchen"],
+      headOff: [],
       openingUnknown: ["Nursery"],
       heldOpen: ["Hallway"],
       silent: ["Study"],

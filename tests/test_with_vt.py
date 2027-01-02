@@ -51,7 +51,12 @@ from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRE
 from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_AGE_S
 from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome, Role
-from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams, Way, ZoneSettings
+from custom_components.vtherm_zone_boiler_demand.core.params import (
+    HeatParams,
+    HeldOffParams,
+    Way,
+    ZoneSettings,
+)
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
 from custom_components.vtherm_zone_boiler_demand.heat import HeatWatch
 from custom_components.vtherm_zone_boiler_demand.options import Settings
@@ -1566,6 +1571,7 @@ async def test_a_head_that_is_off_is_closed_whatever_the_valve_reports(world: Wo
     await world.advance(900)
     assert [str(u.observed_hvac_mode) for u in vt_view(world).underlying_diagnostics] == ["off"]
     assert world.zone(ZONE_T).reading.given.opening is False
+    assert world.zone(ZONE_T).reading.heads_off is True
     assert runtime.command is False
     assert world.state(BOILER) == "off"
 
@@ -1581,6 +1587,7 @@ async def test_a_head_that_is_off_is_closed_also_where_vt_calls_it_active_by_its
     assert vt_view(world).is_device_active is True
     assert world.zone(ZONE_T).problem is None  # known and closed, not unknown
     assert world.zone(ZONE_T).reading.given.opening is False
+    assert world.zone(ZONE_T).reading.heads_off is True
     assert runtime.command is False
     assert world.state(BOILER) == "off"
     world.trv(mode="heat", action="idle", opening=100)
@@ -2045,3 +2052,52 @@ async def test_whether_a_zone_has_a_percentage_is_what_vts_own_class_says(
     assert zone.has_percent is expected
     assert links(world.hass)[ZONE_A].runtime.has_prop is expected
     assert world.zone(ZONE_A).has_percent is expected
+
+
+# --- the heating held off ------------------------------------------------------------------------
+
+HOLD = "binary_sensor.boiler_hold"
+
+
+async def held_house(world: World, delay: int) -> ZbdRuntime:
+    """``delayed_house`` with the plugin following the entity that holds the heating off."""
+    await delayed_house(world, delay)
+    world.hass.states.async_set(HOLD, "off")
+    runtime = await world.plugin(settings=Settings(held_off=HeldOffParams(entity_id=HOLD)))
+    await world.advance(60)
+    return runtime
+
+
+async def test_vts_boiler_goes_off_with_the_entity_and_on_again_after_vts_whole_delay(
+    world: World,
+) -> None:
+    runtime = await held_house(world, 90)
+    recorder = Recorder(world)
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(180, step=1)
+    assert world.state(BOILER) == "on"
+    world.hass.states.async_set(HOLD, "on")
+    await world.advance(DEBOUNCE_S + 60, step=1)
+    assert (world.state(BOILER), runtime.command) == ("off", False)
+    assert world.snap.decision.reason is HouseReason.HELD_OFF
+    released = (dt_util.utcnow() - recorder.start).total_seconds()
+    world.hass.states.async_set(HOLD, "off")
+    await world.advance(180, step=1)
+    states = boiler_states(recorder.stop())
+    assert [state for _, state in states] == ["on", "off", "on"]
+    assert 90 <= states[-1][0] - released <= 90 + 2 * DEBOUNCE_S + 1
+
+
+async def test_a_hold_during_vts_delay_cancels_the_start(world: World) -> None:
+    runtime = await held_house(world, 180)
+    recorder = Recorder(world)
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(120, step=1)
+    assert runtime.command is True
+    world.hass.states.async_set(HOLD, "on")
+    await world.advance(600, step=5)
+    assert runtime.command is False
+    assert boiler_states(recorder.stop()) == []
+    # the threshold no longer met, so that VT starts no delay of its own once the plugin stops
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.advance(30)

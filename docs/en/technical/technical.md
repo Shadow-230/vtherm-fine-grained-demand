@@ -101,6 +101,7 @@ docs/                                            the documentation, one folder p
 | `reading.py` | Turns the raw values of a zone (`ZoneRaw`) into what the rules know of it (`ZoneInput`), with the first problem found: not linked, not ready, mode unknown, too old, stopped by VT's safety |
 | `zone.py` | What one zone does, whatever its way of calling: whether it wants heat, whether its valve or relay counts as open, whether a relay rests in its pause, how far below its setpoint it is, whether its thermometer is silent (`step_zone`) |
 | `house.py` | The house's decision from all the zones: each zone's part by its way, the sum, the start and its taking back, who is in the call and who holds it, and the heat (`decide`) |
+| `held_off.py` | Whether an entity holds the heating off: only "on" holds, and a hold whose entity cannot be read lasts `UNREADABLE_S`, 2 minutes, more |
 | `answer.py` | The answer over time: how long it holds, when the plugin may answer again after a break, when VT must be asked again |
 | `compare.py` | The answer beside what VT's thresholds would decide, in minutes and in spells |
 | `rogue.py` | The flag of a zone that keeps asking for heat |
@@ -126,7 +127,10 @@ to its own end. By power the zones that count hold it together while their sum i
 minus `hysteresis_w`, and a zone with watts of its own while it is not under them minus the same; each only
 once it has reached its start in the call, and again once it has been under its end. A resting relay keeps its place in the call, but its watts hold nothing. While neither holds, a zone by power is
 only heated along: for the others it is as if it were not in the call. Every request above 0 counts.
-"Heat" is given in one place, only while the water has a way. Every decision names each zone's part in it
+"Heat" is given in one place, only while the water has a way. While the heating is held off
+(`held_off`), "heat" becomes "no heat" with its own reason; members, sums and the call are worked out as
+without it, and VT's thresholds deciding is not touched. That reason stands wherever the zones need enough,
+and for long enough, for a start or the call goes on, also while no valve is open. Every decision names each zone's part in it
 (`ZoneShare`), and the texts on the screen are made from those codes only.
 
 **The flags** (`rogue.py`, `never.py`) tell the user about a zone. They change no decision.
@@ -163,7 +167,8 @@ only heated along: for the others it is as if it were not in the call. Every req
 `ZbdRuntime` holds the states of the zones and of the house, evaluates, keeps the last result
 (`Snapshot`), gives the command to VT and tells its listeners. VT's power threshold, its activation
 delay and the zones' powers are read in every evaluation; the last ones read stand while they cannot be
-read. `ControlView` says in one word whether VT follows: `active`, `waiting`, `unsupported`, `taken` or
+read. The state of the entity that holds the heating off is read by `held_off.py` in every evaluation,
+and followed by `core/held_off.py`. `ControlView` says in one word whether VT follows: `active`, `waiting`, `unsupported`, `taken` or
 `not_configured`. [Section 4](#4-one-evaluation) follows one evaluation.
 
 ### Settings (`options.py`, `config_flow.py`, `settings_api.py`, `units.py`)
@@ -178,6 +183,8 @@ read. `ControlView` says in one word whether VT follows: `active`, `waiting`, `u
   and saving a zone copies that record and leaves the others as they are.
 - `units.py` is the one place that knows the user's temperature unit. Inside, a difference is always
   in kelvin.
+- The entity that holds the heating off is stored as `"held_off": {"entity_id": ...}`, only when picked.
+  The tab shows it, only once picked, and cannot change it.
 
 ### What the user sees in HA
 
@@ -243,8 +250,9 @@ Their registry entries stay, so the same entities come back.
 ## 4. One evaluation
 
 `ZbdRuntime.async_evaluate` runs every 30 seconds. It also runs soon after a zone's climate changes
-state, after a control cycle of VT's and when a thermostat appears or goes, at most once in 5
-seconds. A change of VT's power threshold starts none: it is read at the next one.
+state, after the state of the entity that holds the heating off changes, after a control cycle of VT's
+and when a thermostat appears or goes, at most once in 5 seconds. Only the beginning of a hold does not
+wait those 5 seconds. A change of VT's power threshold starts none: it is read at the next one.
 It does no input or output and never raises.
 
 ```mermaid
@@ -276,8 +284,10 @@ flowchart TD
 - **A "heat" after a "no heat"** is given only once VT has taken that "no heat", so that VT counts its
   activation delay from the beginning. While VT has no central boiler it takes none, so no new "heat"
   is given.
-- **An answer that could not be judged** stays "heat" only while the boiler runs; else it is "no heat",
-  and the core is told so.
+- **An answer that could not be judged** stays "heat" only while the boiler runs and the heating is not
+  held off; else it is "no heat", and the core is told so.
+- **While the heating is held off** the answer is not compared with VT's thresholds, and the time counts
+  for no zone as run or asking time (`rogue.py`).
 - **How long an answer holds.** `ANSWER_MAX_AGE_S`, 2 minutes, measured when VT asks. After that
   there is no answer, and the plugin answers again only once judged evaluations have gone on for
   `RECOVER_S`, 3 minutes. The first one after a start answers at once.

@@ -345,7 +345,7 @@ def fields_of(view: Mapping[str, Any], page_id: str) -> dict[str, dict[str, Any]
 
 
 def values_of(view: Mapping[str, Any], page_id: str) -> dict[str, Any]:
-    """What the page would send back untouched: the fields its conditions show, the pump apart."""
+    """What the page would send back untouched: the shown fields, the entities apart."""
     fields = fields_of(view, page_id)
     values = {key: item["value"] for key, item in fields.items()}
 
@@ -355,7 +355,7 @@ def values_of(view: Mapping[str, Any], page_id: str) -> dict[str, Any]:
     return {
         key: value
         for key, value in values.items()
-        if key != "pump_entity"
+        if key not in ("pump_entity", "held_off_entity")
         and (
             holds(fields[key]["when"])
             or (bool(fields[key]["or_when"]) and holds(fields[key]["or_when"]))
@@ -383,6 +383,7 @@ async def test_the_view_has_the_home_page_and_the_zones_page(house: House, tab: 
         "power",
         "common",
     ]
+    assert "held_off_entity" not in fields_of(view, "home")  # nothing picked, nothing to show
     [section] = page_of(view, "zones")["sections"]
     assert (section["id"], section["name"]) == ("z1", "Hall")
     # the two choices of a way's own may wait until a way is stored
@@ -734,6 +735,27 @@ async def test_an_own_limit_sent_with_no_number_is_refused_at_its_field(
     house.assert_untouched(mark)
 
 
+async def test_a_picked_entity_that_holds_the_heating_off_is_shown_and_kept(
+    house: House, tab: Tab
+) -> None:
+    stored = {"held_off": {"entity_id": "input_boolean.heating_off"}}
+    set_state(house.hass, "input_boolean.heating_off", "off", friendly_name="Boiler hold")
+    await running(house, stored)
+    view = await tab.read()
+    assert [section["id"] for section in page_of(view, "home")["sections"]] == [
+        "temperature",
+        "power",
+        "held_off",
+        "common",
+    ]
+    row = fields_of(view, "home")["held_off_entity"]
+    assert (row["value"], row["selector"]) == ("Boiler hold", {"entity": {}})
+    errors = await tab.errors("home", {"held_off_entity": None})
+    assert "held_off_entity" in errors
+    await tab.ok("home", {"limit_k": 0.3})
+    assert house.options == {"house": {"limit_k": 0.3}, **stored}
+
+
 async def test_with_a_stored_pump_the_panel_has_the_pump_alone(house: House, tab: Tab) -> None:
     await running(house, {"heat": {"pump_entity_id": PUMP}})
     home = fields_of(await tab.read(), "home")
@@ -940,6 +962,8 @@ async def test_the_panel_leaves_what_it_cannot_ask(
         ("home", {"limit_pct": 15}, "limit_pct"),
         ("home", {"end_pct": 5}, "end_pct"),
         ("home", {"pump_entity": PUMP}, "pump_entity"),
+        ("home", {"held_off_entity": "binary_sensor.boiler_hold"}, "held_off_entity"),
+        ("home", {"held_off_entity": None}, "held_off_entity"),
         ("home", {"overrun_by": "entity"}, "overrun_by"),
         ("home", {"call_on": 2}, "call_on"),
     ],
