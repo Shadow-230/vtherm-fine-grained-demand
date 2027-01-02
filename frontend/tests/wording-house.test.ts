@@ -182,7 +182,8 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
       const little = warm({ id: "little", state: "asks", role: "adds", fill: 0.3 });
       // In a running call too: the boiler stops for a head switched off while it runs.
       const called = off({ id: "called", member: "caller", holds: true });
-      for (const zones of [[off()], [off(), off({ id: "two" }), warm()], [off(), little], [called], [called, off(), little, warm()]]) {
+      const along = warm({ id: "along", state: "asks", member: "joined", holds: false, may_call: false, role: "adds", fill: 0.3 });
+      for (const zones of [[off()], [off(), off({ id: "two" }), warm()], [off(), little], [called], [called, off(), little, warm()], [called, along]]) {
         const card = house({ ...BELOW, reason: "not_open", zones }, language);
         expect(card.why).toBe(say(HEADS_OFF));
         expect(card.head).toEqual({ icon: "warning", tone: "warning", text: say(HEAD["not_called"] as Words) });
@@ -193,8 +194,8 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
       const waiting = warm({ id: "waiting", state: "asks", role: "closed" });
       const adds = warm({ id: "adds", state: "asks", role: "adds", fill: 0.3 });
       const calls = warm({ id: "calls", state: "asks", role: "calls", fill: 2 });
-      const joined = warm({ id: "joined", member: "joined", role: "adds" });
-      for (const zones of [[off(), waiting], [waiting], [adds], [off(), calls], [off(), joined], [off({ member: "caller" }), joined], [off({ member: "caller" }), waiting], [off({ state: "none" })], []]) {
+      const joined = warm({ id: "joined", member: "joined", holds: true, role: "adds" });
+      for (const zones of [[off(), waiting], [waiting], [adds], [off(), calls], [off(), joined], [off({ member: "caller", holds: true }), joined], [off({ member: "caller", holds: true }), waiting], [off({ state: "none" })], []]) {
         expect(house({ ...BELOW, reason: "not_open", zones }, language).why).toBe(sentence("not_open", language));
       }
       for (const reason of ["below_limit", "too_short", "held_off", "opening_unknown"]) {

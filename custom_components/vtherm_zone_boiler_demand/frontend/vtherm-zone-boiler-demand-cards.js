@@ -2378,7 +2378,7 @@ function or(e) {
 	return t.length === 1 && t[0]?.may_call === !1;
 }
 function sr(e) {
-	let t = e.filter((e) => e.member !== null || e.state === "asks" && e.role !== "adds");
+	let t = e.filter((e) => e.holds || e.state === "asks" && e.role !== "adds");
 	return t.length > 0 && t.every((e) => e.role === "head_off");
 }
 function cr(e, t, n) {
