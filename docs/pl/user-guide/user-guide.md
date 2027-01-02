@@ -39,12 +39,12 @@ Assistant pokazuje na ekranie.
 ## 1. Wymagania
 
 - **Home Assistant 2026.11.0 lub nowszy.**
-- **Versatile Thermostat 14.0.0 lub nowszy**: 14.0.0 to pierwsze wydanie, które umie zapytać
-  wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony jak niżej. Ze starszym wydaniem wtyczka
-  nie steruje kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
+- **Versatile Thermostat 14.0.0 lub nowszy**: 14.0.0 to pierwsze zwykłe wydanie, które umie
+  zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony jak niżej. Ze starszym zwykłym
+  wydaniem wtyczka nie steruje kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
   ([14](#14-rozwiązywanie-problemów)).
 - **Biblioteka `vtherm_api` 0.15.0 lub nowsza.** Home Assistant instaluje ją z wtyczką.
-- **VTherm Dashboard** jest opcjonalny: 0.6.0 lub nowszy, jak prosi Versatile Thermostat 14, przed 1.0
+- **VTherm Dashboard** jest opcjonalny: 0.6.0 lub nowszy (tego wymaga Versatile Thermostat 14), przed 1.0
   ([4.5](#45-w-vtherm-dashboard)).
 
 Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:

@@ -61,8 +61,9 @@ More in the [README](https://github.com/Shadow-230/vtherm-zone-boiler-demand#how
 ### Requirements
 
 - Home Assistant 2026.11.0 or later.
-- Versatile Thermostat 14.0.0 or newer, with its central boiler set up. With an older release the plugin
-  does not control the boiler, and a repair says so.
+- Versatile Thermostat 14.0.0 or newer, the first regular release that can ask a plugin about the boiler,
+  with its central boiler set up. With an older regular release the plugin does not control the boiler, and a
+  repair says so.
 - The VTherm Dashboard, where you use it: 0.6.0 or later, as VT 14 asks, before 1.0.
 - `vtherm_api` 0.15.0 or later: Home Assistant installs it with the plugin.
 
@@ -86,7 +87,8 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
 
 ### Updating
 
-- **Update Versatile Thermostat to 14.0.0 first,** and the VTherm Dashboard, where you use it, to 0.6.0.
+- **Update Versatile Thermostat to 14.0.0 too,** and the VTherm Dashboard, where you use it, to 0.6.0.
+  Install all the updates, then restart Home Assistant once.
 - **From a release candidate or the third beta:** your settings stay. What the candidates changed is in the
   notes of the [first](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1) and the
   [second](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.2). From the third
@@ -113,8 +115,8 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   its valve is closed". What the plugin decides does not change: such a zone did not call the boiler, and
   does not.
 - **The line "Heating now" on the house tile,** shown while the plugin does not decide, follows VT's own
-  mark, so a thermostat whose valve is merely open is not listed. Before: every thermostat with an open
-  valve.
+  mark, so a thermostat whose valve is merely open is not listed. Before, with VT 14: every thermostat with
+  an open valve.
 
 ### Tested, and its limits
 
@@ -125,12 +127,14 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   holding the heating off, a switched-off radiator head and the line "Heating now" with VT 14.0.0-beta1.
 - **The checks with VT 14.0.0 on a test Home Assistant are still running.** What they find will be mended in
   a later version. Not checked on a Home Assistant yet:
-  - the tiles in the VTherm Dashboard 0.6.0: so far only their automatic tests passed with it;
+  - the tiles in the VTherm Dashboard 0.6.0: the automatic tests ran with its developer kit (SDK) only, and in
+    a browser with 0.5.2;
   - calling by power over a longer time with SmartPI or Auto TPI, so 50 W is only a value to begin with;
   - a `binary_sensor` or a `switch` that holds the heating off, such an entity unavailable, and a restart
     during the hold;
   - zones by power without "Device power", a home's power sensor in kW, and temperatures in °F;
   - a thermostat that does not say how much it asks for, and VT refusing the plugin;
+  - clicking through all the settings in a browser;
   - the tools for AI assistants with watts, with a real language model or by voice.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).

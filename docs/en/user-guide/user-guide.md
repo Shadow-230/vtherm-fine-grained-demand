@@ -39,9 +39,10 @@ Assistant shows on screen.
 ## 1. Prerequisites
 
 - **Home Assistant 2026.11.0 or later.**
-- **Versatile Thermostat 14.0.0 or newer**: 14.0.0 is the first release that can ask a plugin about
-  the boiler. Its central boiler must be set up as listed below. With an older release the plugin does
-  not control the boiler: VT's own thresholds decide as they did without it, and a repair says so
+- **Versatile Thermostat 14.0.0 or newer**: 14.0.0 is the first regular release that can ask a
+  plugin about the boiler. Its central boiler must be set up as listed below. With an older regular
+  release the plugin does not control the boiler: VT's own thresholds decide as they did without it, and
+  a repair says so
   ([14](#14-troubleshooting)).
 - **The `vtherm_api` library, 0.15.0 or later.** Home Assistant installs it with the plugin.
 - **VTherm Dashboard** is optional: 0.6.0 or later, as Versatile Thermostat 14 asks, before 1.0

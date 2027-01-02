@@ -47,7 +47,7 @@ it. The plugin looks at each zone on its own: you choose how each one calls, and
 | Requirement | Version |
 |---|---|
 | Home Assistant | 2026.11.0 or later |
-| Versatile Thermostat | 14.0.0 or newer: the first release that can ask a plugin about the boiler. Its central boiler must be set up |
+| Versatile Thermostat | 14.0.0 or newer: the first regular release that can ask a plugin about the boiler. Its central boiler must be set up |
 | `vtherm_api` | 0.15.0 or later; Home Assistant installs it with the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm does not say how much it asks for calls by temperature only |
 | VTherm Dashboard | optional; 0.6.0 or later, as Versatile Thermostat 14 asks, before 1.0 |
