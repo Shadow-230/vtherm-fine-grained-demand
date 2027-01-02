@@ -47,10 +47,10 @@ it. The plugin looks at each zone on its own: you choose how each one calls, and
 | Requirement | Version |
 |---|---|
 | Home Assistant | 2026.11.0 or later |
-| Versatile Thermostat | 13.1.0 or newer: the first release that can ask a plugin about the boiler. As long as 13.1 is only a pre-release, choose **Include pre-releases** for it too. Its central boiler must be set up |
+| Versatile Thermostat | 13.1.0 or newer: the first release that can ask a plugin about the boiler. 13.1 came out only as a pre-release, so install 14.0.0 or newer. Its central boiler must be set up |
 | `vtherm_api` | 0.15.0 or later; Home Assistant installs it with the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm does not say how much it asks for calls by temperature only |
-| VTherm Dashboard | optional; 0.5.2 or later, before 1.0 |
+| VTherm Dashboard | optional; 0.5.2 or later, before 1.0. Versatile Thermostat 14 asks for 0.6.0 or later |
 
 Any boiler that VT's central boiler can switch will do. The plugin reads VT's zones through VT's own
 plugin interface and never switches the boiler itself. What to set up in VT first:
@@ -64,8 +64,7 @@ Install the newest release from the [releases page][releases]. In short:
    2026.11 and later). This button opens it in your Home Assistant:
 
    [![Open this repository in your Home Assistant's Marketplace][marketplace-badge]][marketplace-link]
-2. Install it: Home Assistant offers the newest release. While only betas and release candidates
-   are out, first choose **Include pre-releases** in the menu on the plugin's page.
+2. Install it: Home Assistant offers the newest release.
 3. Restart Home Assistant.
 
 Do you have the first beta, which had another name? See [the guide][guide-first-beta].
@@ -194,7 +193,7 @@ on the [`qas`][qas] branch.
 
 # Status
 
-A release candidate of version 0.1 is out. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
+Version 0.1 is out. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
 
 What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on the
 [releases page][releases].

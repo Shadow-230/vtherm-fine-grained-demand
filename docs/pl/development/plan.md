@@ -22,7 +22,7 @@ nowych funkcji nie planujemy. Wcześniejsze pomysły odpadły; dlaczego, mówi c
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | — | Pełne wydanie 0.1. Czeka na koniec prac z tabeli wyżej, na zwykłe wydanie Versatile Thermostat 13.1, na razie tylko wstępne, i na zgodę właściciela | — |
+| 0.1 | — | Pełne wydanie 0.1. Czeka na koniec prac z tabeli wyżej i na zgodę właściciela. Zwykłe wydanie Versatile Thermostat, na które czekało, już jest: 14.0.0, z 2.01.2027 | — |
 
 ## Odrzucone
 
@@ -38,13 +38,15 @@ Pomysły, które stały na tej tablicy i nie powstaną. Zgłoszenia użytkownik�
 
 ## Zrobione
 
-Od najnowszych. Wszystko od wiersza trzeciej bety w dół jest w najnowszej becie; to, co stoi nad nim,
-nie jest jeszcze wydane.
+Od najnowszych. Wszystko jest w najnowszym kandydacie do wydania.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | [Trzeci kandydat do wydania](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.3), 2027-01-02: encja, która może wstrzymać ogrzewanie (HOLD), strefa z wyłączoną głowicą mówi o tym wprost i wiersz „Teraz grzeją” na kafelku domu z Versatile Thermostat 14 | — |
 | 0.1 | HOLD | Encja może wstrzymać ogrzewanie: dopóki jest włączona, wtyczka nie woła kotła; idą za tym powód, dwie naprawy i statystyki. Zbudowane na polecenie właściciela | — |
+| 0.1 | — | [Drugi kandydat do wydania](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.2), 2026-12-31: według mocy wezwanie trzymają tylko strefy z otwartym zaworem | — |
 | 0.1 | — | Według mocy wezwanie trzymają tylko strefy z otwartym zaworem, tak jak tylko one je zaczynają: przekaźnik w przerwie nie dodaje watów | — |
+| 0.1 | — | [Pierwszy kandydat do wydania](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1), 2026-12-30: wezwanie według mocy, które kończy się w watach, wiele stref ustawianych naraz i strefa, której głowice są wszystkie wyłączone albo niedostępne: z pierwszą betą Versatile Thermostat 14 nie uruchamia już kotła | — |
 | 0.1 | — | Wezwanie według mocy kończy się w watach, poniżej progu mocy z Versatile Thermostat minus histereza, nowe ustawienie (50 W); liczy się każda prośba; wskaźnik w dashboardzie zawsze pokazuje, gdzie kocioł rusza. Niesymulowane | — |
 | 0.1 | — | Wiele stref ustawianych naraz w ustawieniach wtyczki, grupa po grupie: zaznaczasz je i raz wybierasz, jak mają wołać kocioł | — |
 | 0.1 | — | [Trzecia beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: nowa reguła wołania kotła (N) i dane dla asystentów AI (M) | — |

@@ -48,10 +48,10 @@ woła kocioł, a liczą się tylko otwarte strefy.
 | Wymaganie | Wersja |
 |---|---|
 | Home Assistant | 2026.11.0 lub nowszy |
-| Versatile Thermostat | 13.1.0 lub nowszy: pierwsze wydanie, które umie zapytać wtyczkę o kocioł. Dopóki 13.1 jest tylko wersją przedpremierową, także dla niego wybierz **Include pre-releases**. Kocioł centralny musi być w nim ustawiony |
+| Versatile Thermostat | 13.1.0 lub nowszy: pierwsze wydanie, które umie zapytać wtyczkę o kocioł. 13.1 wyszło tylko jako wersja przedpremierowa, więc zainstaluj 14.0.0 lub nowszy. Kocioł centralny musi być w nim ustawiony |
 | `vtherm_api` | 0.15.0 lub nowsza; Home Assistant instaluje ją z wtyczką |
 | SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje, o ile prosi, woła tylko według temperatury |
-| VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0 |
+| VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0. Versatile Thermostat 14 prosi o 0.6.0 lub nowszy |
 
 Nadaje się każdy kocioł, który VT potrafi włączać i wyłączać jako kocioł centralny. Wtyczka czyta strefy VT przez
 jego własny interfejs wtyczek i nigdy sama nie przełącza kotła. Co najpierw ustawić w VT:
@@ -65,8 +65,7 @@ Zainstaluj najnowsze wydanie ze [strony wydań][releases]. W skrócie:
    nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
 
    [![Otwórz to repozytorium w Marketplace Twojego Home Assistanta][marketplace-badge]][marketplace-link]
-2. Zainstaluj: Home Assistant proponuje najnowsze wydanie. Dopóki wydane są tylko bety
-   i kandydaci do wydania, najpierw wybierz **Include pre-releases** w menu na stronie wtyczki.
+2. Zainstaluj: Home Assistant proponuje najnowsze wydanie.
 3. Uruchom ponownie Home Assistant.
 
 Masz pierwszą betę, która miała inną nazwę? Zobacz [przewodnik][guide-first-beta].
