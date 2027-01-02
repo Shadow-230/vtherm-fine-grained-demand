@@ -111,9 +111,10 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   hour and of a zone far too cold while the heating is held off. Before: nothing could hold it. It is empty
   by default, so there is nothing to do after the update.
 - **A zone that needs heat with its radiator head switched off says so.** The zone's tile, the house tile
-  and the page "Overview" name the head, also where its valve still reports open. Before: "Needs heat, but
-  its valve is closed". What the plugin decides does not change: such a zone did not call the boiler, and
-  does not.
+  and the page "Overview" name the head, also where its valve still reports open or the head goes off while
+  the boiler heats for the zone. Before: "Needs heat, but its valve is closed", or "Calls the boiler". What
+  the plugin decides does not change: the boiler is not called for such a zone, and stops unless another zone
+  keeps it running.
 - **The line "Heating now" on the house tile,** shown while the plugin does not decide, follows VT's own
   mark, so a thermostat whose valve is merely open is not listed. Before, with VT 14: every thermostat with
   an open valve.
@@ -124,14 +125,15 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   simulator of several model houses. The present end of a call by power was not simulated, and the default
   values have not been measured in a real house.
 - On a test Home Assistant every check that was run passed: most of them with VT 13.1.0, a pre-release;
-  holding the heating off, a switched-off radiator head and the line "Heating now" with VT 14.0.0-beta1.
+  holding the heating off, a switched-off radiator head and the line "Heating now" with VT 14.0.0-beta1; a
+  `binary_sensor` and a `switch` that hold the heating off with VT 14.0.0.
 - **The checks with VT 14.0.0 on a test Home Assistant are still running.** What they find will be mended in
   a later version. Not checked on a Home Assistant yet:
   - the tiles in the VTherm Dashboard 0.6.0: the automatic tests ran with its developer kit (SDK) only, and in
     a browser with 0.5.2;
   - calling by power over a longer time with SmartPI or Auto TPI, so 50 W is only a value to begin with;
-  - a `binary_sensor` or a `switch` that holds the heating off, such an entity unavailable, and a restart
-    during the hold;
+  - the entity that holds the heating off while it is unavailable, and a restart during the hold;
+  - the new words for a radiator head that goes off while the boiler heats for its zone;
   - zones by power without "Device power", a home's power sensor in kW, and temperatures in °F;
   - a thermostat that does not say how much it asks for, and VT refusing the plugin;
   - clicking through all the settings in a browser;

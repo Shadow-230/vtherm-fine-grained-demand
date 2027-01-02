@@ -2854,8 +2854,7 @@ function li(e) {
 	return t.length === 1 && t[0]?.may_call === !1;
 }
 function ui(e) {
-	if (e.some((e) => e.member !== null)) return !1;
-	let t = e.filter((e) => e.state === "asks" && e.role !== "adds");
+	let t = e.filter((e) => e.holds || e.state === "asks" && e.role !== "adds");
 	return t.length > 0 && t.every((e) => e.role === "head_off");
 }
 function di(e, t, n) {

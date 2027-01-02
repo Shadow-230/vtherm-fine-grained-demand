@@ -839,6 +839,11 @@ async def test_a_zone_whose_head_is_switched_off_says_so_until_it_is_on_again(
     await home.advance(60)
     assert snap(runtime).decision.zones["z1"].role is Role.CALLS
     assert runtime.command is True
+    z1.underlying_diagnostics = off  # switched off again, now in the call it made
+    await home.advance(60)
+    decision = snap(runtime).decision
+    assert (decision.reason, decision.zones["z1"].role) == (HouseReason.NOT_OPEN, Role.HEAD_OFF)
+    assert runtime.command is False
 
 
 @pytest.mark.parametrize(
