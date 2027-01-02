@@ -127,16 +127,21 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
 - Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 14.0.0, and in a
   simulator of several model houses. The present end of a call by power was not simulated, and the default
   values have not been measured in a real house.
-- On a test Home Assistant every check that was run passed: most of them with VT 13.1.0, a pre-release;
-  holding the heating off, a switched-off radiator head and the line "Heating now" with VT 14.0.0-beta1; a
-  `binary_sensor` and a `switch` that hold the heating off with VT 14.0.0.
-- **The checks with VT 14.0.0 on a test Home Assistant are still running.** What they find will be mended in
-  a later version. Not checked on a Home Assistant yet:
-  - the tiles in the VTherm Dashboard 0.6.0: the automatic tests ran with its developer kit (SDK) only, and in
-    a browser with 0.5.2;
-  - calling by power over a longer time with SmartPI or Auto TPI, so 50 W is only a value to begin with;
-  - the entity that holds the heating off while it is unavailable, and a restart during the hold;
-  - the new words for a radiator head that goes off or becomes unavailable while the boiler heats for its zone;
+- On a test Home Assistant (2026.12.1) the boiler was called and stopped as it should be in every check that
+  was run, most of them with VT 13.1.0, a pre-release. With VT 14.0.0 these passed:
+  - a radiator head that is switched off, or becomes unavailable (a state set by hand), while the boiler heats
+    for its zone: the boiler stops, after 2 seconds and after about 2 minutes, and the texts say why;
+  - a `binary_sensor` and a `switch` that hold the heating off: the boiler stops within a second, and comes
+    back after VT's own start delay;
+  - the entity that holds the heating off while it is unavailable, and a restart of Home Assistant during the
+    hold: the boiler did not come on in that restart;
+  - the house's tile, the thermostat's tile and the plugin's "Overview" in the VTherm Dashboard 0.6.0.
+- **A run of 24 hours by power with SmartPI and VT 14.0.0 is still going on.** It is too early to say how
+  often the boiler starts, so 50 W is only a value to begin with. What the run finds will be mended in a later
+  version.
+- Not checked on a Home Assistant yet:
+  - a long run by power with Auto TPI;
+  - the plugin's "Settings" page in the VTherm Dashboard 0.6.0;
   - zones by power without "Device power", a home's power sensor in kW, and temperatures in °F;
   - a thermostat that does not say how much it asks for, and VT refusing the plugin;
   - clicking through all the settings in a browser;
