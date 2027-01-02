@@ -8,21 +8,21 @@ Plany są po angielsku.
 
 Status: aktualny.
 
-**W skrócie:** funkcje wersji 0.1 są zbudowane, także wstrzymanie ogrzewania przez encję; zostały testy na testowym Home Assistant i wydanie. Po niej
-nowych funkcji nie planujemy. Wcześniejsze pomysły odpadły; dlaczego, mówi część „Odrzucone”.
+**W skrócie:** wersja 0.1 jest wydana. Jej sprawdzenia na testowym Home Assistant z Versatile Thermostat
+14.0.0 przeszły, a dobowa praca ze SmartPI jeszcze trwa; co znajdzie, zostanie poprawione. Po niej nowych funkcji nie planujemy. Wcześniejsze pomysły odpadły; dlaczego, mówi część „Odrzucone”.
 
 ## W pracy
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2, 13.1.0 i 14.0.0-beta1. Reguła trzeciej bety przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. 30.12.2026 przeszedł też jej koniec w watach, z histerezą, wskaźnikiem i nową linią na wykresie, ustawianie wielu stref naraz w przeglądarce i aktualizacja z trzeciej bety. 1.01.2027, z Versatile Thermostat 14.0.0-beta1, przeszły: pomocnik „przełącznik logiczny”, który wstrzymuje ogrzewanie, także usunięty w trakcie wstrzymania, wstrzymanie dłuższe niż godzina, wyłączona głowica, której zawór zgłasza otwarcie, i wiersz „Teraz grzeją” na kafelku domu. Wcześniejsza postać reguły przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: `binary_sensor` albo `switch`, który wstrzymuje ogrzewanie, taka encja niedostępna, ponowne uruchomienie Home Assistanta w trakcie wstrzymania, długa praca według mocy ze SmartPI albo Auto TPI, także z VT 14, która pokaże też, czy histereza 50 W wystarcza, gdy prośby stref się wahają, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w pozostałych ustawieniach w przeglądarce, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
-| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana | P6 | — |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2, 13.1.0, 14.0.0-beta1 i 14.0.0. Reguła trzeciej bety przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. 30.12.2026 przeszedł też jej koniec w watach, z histerezą, wskaźnikiem i nową linią na wykresie, ustawianie wielu stref naraz w przeglądarce i aktualizacja z trzeciej bety. 1.01.2027, z Versatile Thermostat 14.0.0-beta1, przeszły: pomocnik „przełącznik logiczny”, który wstrzymuje ogrzewanie, także usunięty w trakcie wstrzymania, wstrzymanie dłuższe niż godzina, wyłączona głowica, której zawór zgłasza otwarcie, i wiersz „Teraz grzeją” na kafelku domu. 2.01.2027, z Versatile Thermostat 14.0.0, przeszły też: `binary_sensor` i `switch`, które wstrzymują ogrzewanie, encja, która je wstrzymuje, gdy jest niedostępna, ponowne uruchomienie Home Assistanta w trakcie wstrzymania, głowica, którą wyłączono albo która stała się niedostępna (stan ustawiony ręcznie), gdy kocioł grzał dla jej strefy, oraz oba kafelki i „Podgląd” wtyczki w VTherm Dashboard 0.6.0. Wcześniejsza postać reguły przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Złe były tam tylko słowa przy strefie, której głowicę wyłączono albo której głowica stała się niedostępna, gdy kocioł grzał dla niej według temperatury: już poprawione, a nowe słowa były tam dobre. Trwa: dobowa praca według mocy ze SmartPI i Versatile Thermostat 14.0.0, do 3.01.2027, która pokaże też, czy histereza 50 W wystarcza, gdy prośby stref się wahają. Jeszcze niesprawdzone: długa praca według mocy z Auto TPI, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w pozostałych ustawieniach w przeglądarce, strona „Ustawienia” wtyczki w VTherm Dashboard 0.6.0, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | koniec długiej pracy ze SmartPI | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wydaną wersję 0.1; trzeba jeszcze dodać wynik długiej pracy z P6 | P6 | — |
 
 ## Do zrobienia
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | — | Pełne wydanie 0.1. Czeka na koniec prac z tabeli wyżej, na zwykłe wydanie Versatile Thermostat 13.1, na razie tylko wstępne, i na zgodę właściciela | — |
+| 0.1.1 | — | Poprawki, jeśli testy z P6 albo zgłoszenia użytkowników coś znajdą | — |
 
 ## Odrzucone
 
@@ -38,13 +38,16 @@ Pomysły, które stały na tej tablicy i nie powstaną. Zgłoszenia użytkownik�
 
 ## Zrobione
 
-Od najnowszych. Wszystko od wiersza trzeciej bety w dół jest w najnowszej becie; to, co stoi nad nim,
-nie jest jeszcze wydane.
+Od najnowszych. Wszystko jest w wersji 0.1.0.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | [Wersja 0.1.0](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0), 2027-01-02, pełne wydanie: potrzebuje Versatile Thermostat 14.0.0, pierwszego zwykłego wydania, które umie zapytać wtyczkę o kocioł | — |
+| 0.1 | — | Strefa z wyłączoną głowicą mówi o tym wprost, zamiast wskazywać zawór; wiersz „Teraz grzeją” na kafelku domu idzie za własnym znacznikiem Versatile Thermostat | — |
 | 0.1 | HOLD | Encja może wstrzymać ogrzewanie: dopóki jest włączona, wtyczka nie woła kotła; idą za tym powód, dwie naprawy i statystyki. Zbudowane na polecenie właściciela | — |
+| 0.1 | — | [Drugi kandydat do wydania](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.2), 2026-12-31: według mocy wezwanie trzymają tylko strefy z otwartym zaworem | — |
 | 0.1 | — | Według mocy wezwanie trzymają tylko strefy z otwartym zaworem, tak jak tylko one je zaczynają: przekaźnik w przerwie nie dodaje watów | — |
+| 0.1 | — | [Pierwszy kandydat do wydania](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1), 2026-12-30: wezwanie według mocy, które kończy się w watach, wiele stref ustawianych naraz i strefa, której głowice są wszystkie wyłączone albo niedostępne: z pierwszą betą Versatile Thermostat 14 nie uruchamia już kotła | — |
 | 0.1 | — | Wezwanie według mocy kończy się w watach, poniżej progu mocy z Versatile Thermostat minus histereza, nowe ustawienie (50 W); liczy się każda prośba; wskaźnik w dashboardzie zawsze pokazuje, gdzie kocioł rusza. Niesymulowane | — |
 | 0.1 | — | Wiele stref ustawianych naraz w ustawieniach wtyczki, grupa po grupie: zaznaczasz je i raz wybierasz, jak mają wołać kocioł | — |
 | 0.1 | — | [Trzecia beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: nowa reguła wołania kotła (N) i dane dla asystentów AI (M) | — |

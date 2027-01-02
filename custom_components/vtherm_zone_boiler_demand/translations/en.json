@@ -6,7 +6,7 @@
     "step": {
       "menu": {
         "title": "Zone Boiler Demand for Versatile Thermostat",
-        "description": "{checks}\n\n**After “Create” the plugin decides about the boiler at once.** It needs Versatile Thermostat 13.1.0 or newer; with an older one Repairs will say so. Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.\n\n{state}",
+        "description": "{checks}\n\n**After “Create” the plugin decides about the boiler at once.** It needs Versatile Thermostat 14.0.0 or newer; with an older one Repairs will say so. Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.\n\n{state}",
         "menu_options": {
           "home": "Home",
           "zones": "Zones",
@@ -791,7 +791,7 @@
         "boiler_command_missing": "Its central boiler: one of its two commands, on or off, is missing — Versatile Thermostat can switch the boiler in one direction only.",
         "boiler_found": "Its central boiler: found, with both commands.",
         "decider_ready": "Versatile Thermostat asks this plugin about the boiler.",
-        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat to 13.1.0 or newer and restart Home Assistant. If yours is new enough, it refused the plugin: see the log.",
+        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat to 14.0.0 or newer and restart Home Assistant. If yours is new enough, it refused the plugin: see the log.",
         "decider_taken": "Another plugin already decides about the boiler: this one does not reach it.",
         "decider_waiting": "Versatile Thermostat has not asked the plugin about the boiler yet.",
         "thresholds_zero": "Its thresholds: both off. While the plugin does not work there is no heat at all, also after you disable or remove it. A repair offers to set the number of active devices to one.",

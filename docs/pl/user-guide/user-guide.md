@@ -39,14 +39,12 @@ Assistant pokazuje na ekranie.
 ## 1. Wymagania
 
 - **Home Assistant 2026.11.0 lub nowszy.**
-- **Versatile Thermostat 13.1.0 lub nowszy**: 13.1.0 to pierwsze wydanie, które umie zapytać
-  wtyczkę o kocioł. Dopóki 13.1 jest tylko wersją przedpremierową, zobaczysz ją dopiero, gdy
-  wybierzesz **Include pre-releases** w menu na stronie Versatile Thermostat w Marketplace. Kocioł
-  centralny musi być w nim ustawiony jak niżej. Ze starszym Versatile Thermostat wtyczka nie steruje
-  kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
+- **Versatile Thermostat 14.0.0 lub nowszy**: 14.0.0 to pierwsze zwykłe wydanie, które umie
+  zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony jak niżej. Ze starszym zwykłym
+  wydaniem wtyczka nie steruje kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
   ([14](#14-rozwiązywanie-problemów)).
 - **Biblioteka `vtherm_api` 0.15.0 lub nowsza.** Home Assistant instaluje ją z wtyczką.
-- **VTherm Dashboard** jest opcjonalny: 0.5.2 lub nowszy, przed 1.0
+- **VTherm Dashboard** jest opcjonalny: 0.6.0 lub nowszy (tego wymaga Versatile Thermostat 14), przed 1.0
   ([4.5](#45-w-vtherm-dashboard)).
 
 Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
@@ -99,8 +97,7 @@ interfejsie mogą brzmieć inaczej.
    połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
 2. Otwórz **Zone Boiler Demand for Versatile Thermostat** i zainstaluj: proponuje najnowsze
    wydanie. Bety i kandydatów do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases**
-   w menu na stronie wtyczki. Dopóki innych wydań nie ma, zrób to najpierw: bez tego instalacja
-   kończy się błędem.
+   w menu na stronie wtyczki.
 3. Uruchom ponownie Home Assistant.
 
 **Ręcznie:** pobierz z wydania plik `vtherm_zone_boiler_demand.zip`. Rozpakuj go do
@@ -120,8 +117,9 @@ tego nic się nie zapisze. Strefa według mocy potrzebuje też progu mocy w VT
 był wyłączony, ustaw to od nowa. Przełączników już nie ma: te z drugiej bety zostają jako
 „niedostępne”. Usuń je ręcznie i wyjmij ze swoich automatyzacji.
 
-**Kolejne aktualizacje** zachowują mechanizm każdej strefy. Strefy według mocy potrzebują „Mocy
-urządzenia” oraz progu mocy w VT albo ustawienia „Sama od”; o braku mówi naprawa.
+**Aktualizacja z trzeciej bety albo z kandydata do wydania** zachowuje mechanizm każdej strefy.
+Strefy według mocy potrzebują „Mocy urządzenia” oraz progu mocy w VT albo ustawienia „Sama od”; o braku
+mówi naprawa.
 
 <a id="from-the-first-beta"></a>
 
@@ -392,7 +390,7 @@ nie zapyta wtyczki.
 
 ### 4.5 W VTherm Dashboard
 
-Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza, poniżej 1.0), wtyczka dodaje do niego swoje
+Jeśli używasz VTherm Dashboard (wersja 0.6.0 lub nowsza, poniżej 1.0), wtyczka dodaje do niego swoje
 kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. Kafelki
 i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawienia wtyczki.
 
@@ -653,10 +651,10 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
 **Versatile Thermostat**
 
 - „Nie znaleziono Versatile Thermostat”: VT nie jest załadowany. Zainstaluj go lub włącz
-  (13.1.0 lub nowszy).
-- „Versatile Thermostat nie słucha wtyczki”: ten VT jest starszy niż 13.1.0 i nie
+  (14.0.0 lub nowszy).
+- „Versatile Thermostat nie słucha wtyczki”: ten VT jest starszy niż 14.0.0 i nie
   umie zapytać wtyczki o kocioł lub nie daje jej odczytać stref, albo ją odrzucił. Decydują progi
-  VT. Naprawa podaje Twoją wersję VT. Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home
+  VT. Naprawa podaje Twoją wersję VT. Zaktualizuj VT do 14.0.0 lub nowszego i uruchom ponownie Home
   Assistant: wtyczka od razu zacznie decydować. Jeśli masz wystarczająco nowy, zajrzyj do
   dziennika.
 - „O kotle decyduje już inna wtyczka”: VT ma jedno miejsce na decydenta, a zajmuje je inna
@@ -1139,7 +1137,7 @@ trochę za zimno. Te przebiegi zrobiono z wcześniejszym końcem wezwania; obecn
 zimna zostaje tylko jedna mała strefa, daj jej „Sama od”, zamiast obniżać próg wszystkim. Histereza niech
 będzie mniejsza niż próg.
 
-Gdy brakuje czujnika mocy domu, VT 13.1.0 pokazuje próg w W bez przeliczenia: 1,5 kW zamienia się w 1,5 W.
+Gdy brakuje czujnika mocy domu, VT 14.0.0 pokazuje próg w W bez przeliczenia: 1,5 kW zamienia się w 1,5 W.
 Wtyczka trzyma się wtedy progu, który znała, aż zmieni się sama liczba. Jeśli uruchomi się w tym czasie, nie
 zna innego i do powrotu czujnika kieruje się 1,5 W.
 
@@ -1207,7 +1205,7 @@ entities:
 
 - **Kocioł nie idzie za wtyczką.** Spójrz na atrybut „Sterowanie” wezwania do grzania
   ([9](#9-encje)). „Ten Versatile Thermostat nie umie zapytać wtyczki” znaczy, że decydują własne
-  progi VT, dokładnie tak jak bez wtyczki. Zaktualizuj VT do 13.1.0 lub nowszego
+  progi VT, dokładnie tak jak bez wtyczki. Zaktualizuj VT do 14.0.0 lub nowszego
   i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować. Jeśli masz
   wystarczająco nowy, odrzucił on wtyczkę: zajrzyj do dziennika. „W Versatile Thermostat decyduje inna wtyczka”:
   zostaw jedną z nich.

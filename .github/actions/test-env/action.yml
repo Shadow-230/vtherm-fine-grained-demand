@@ -1,9 +1,9 @@
 # The test environment every test job starts from: Python 3.14, uv with its cache, the pinned test
 # environment under Home Assistant's own constraints, and — unless a job brings its own — VT
-# 13.1.0, by the full commit its release tag pointed at (scripts/vendor.sh; a tag moved later
-# changes nothing). It is the oldest VT the plugin works with, still marked a pre-release; the owner
-# took it on 2026-12-26. The early warnings tell of a newer one; the pin moves to it by a pull
-# request.
+# 14.0.0, by the full commit its release tag pointed at (scripts/vendor.sh; a tag moved later
+# changes nothing). It is the VT the plugin needs, the first regular release that can ask a plugin
+# about the boiler; the owner took it on 2027-01-02. The early warnings tell of a newer one; the pin
+# moves to it by a pull request.
 name: Test environment
 description: Python, uv, the pinned test environment and the vendored VT
 inputs:
@@ -11,7 +11,7 @@ inputs:
     description: The dependency group with Home Assistant's test harness (pyproject.toml)
     required: true
   vendor:
-    description: "pinned: VT 13.1.0; none: the job fetches its own"
+    description: "pinned: VT 14.0.0; none: the job fetches its own"
     required: false
     default: pinned
 runs:
@@ -39,11 +39,11 @@ runs:
         uv pip install --system --group test --group "$GROUP" -c "$constraints"
         echo "HA_CONSTRAINTS=$constraints" >> "$GITHUB_ENV"
         mkdir -p .tmp
-    - name: VT 13.1.0 by its release commit
+    - name: VT 14.0.0 by its release commit
       if: inputs.vendor == 'pinned'
       shell: bash
       run: |
-        scripts/vendor.sh jmcollin78/versatile_thermostat c017446397c4dd75dd892281072574ad2343a363 versatile_thermostat-13.1.0 versatile_thermostat
+        scripts/vendor.sh jmcollin78/versatile_thermostat 191a1c8f7739d6fd9ebb21c405194fe17084c1ed versatile_thermostat-14.0.0 versatile_thermostat
     - name: The Home Assistant version tested
       shell: bash
       run: python -c 'from homeassistant.const import __version__; print(f"Home Assistant {__version__}")' | tee -a "$GITHUB_STEP_SUMMARY"

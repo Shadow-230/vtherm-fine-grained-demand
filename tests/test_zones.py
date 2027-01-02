@@ -1763,7 +1763,7 @@ async def test_an_active_emitter_with_an_unknown_underlying_is_still_open(
 # ``is_device_active`` is False, there are no valve diagnostics, a climate is neither off nor
 # unknown, and ``hvac_action`` is "heating". Everything else is as before. The names are invented.
 #
-# VT 14.0.0-beta1: ``is_device_active`` is there the valves' reported opening alone, so it is True
+# VT 14.0.0: ``is_device_active`` is there the valves' reported opening alone, so it is True
 # also where every climate is off and a valve still reports open. Such a zone is closed, and with
 # an unavailable climate it is unknown, as with VT 13.1.0.
 

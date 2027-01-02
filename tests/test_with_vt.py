@@ -1,18 +1,18 @@
-"""The plugin beside the real VT (13.1.0, from ``vendor/``) on a real Home Assistant.
+"""The plugin beside the real VT (14.0.0, from ``vendor/``) on a real Home Assistant.
 
-Written from plan-0.1 item G (§9), not from the code; for VT 13.1.0 from D-8. The set-up is the
-test's own: VT's central configuration with its central boiler on (commands on a test
-``input_boolean``), two over_switch proportional thermostats on test ``input_boolean`` switches,
-temperature sensors set through the state machine; one thermostat counted by VT's central boiler,
-one not. Generic names only.
+Written from plan-0.1 item G (§9), not from the code; for a VT that can ask a plugin from
+D-8. The set-up is the test's own: VT's central configuration with its central boiler on (commands
+on a test ``input_boolean``), two over_switch proportional thermostats on test ``input_boolean``
+switches, temperature sensors set through the state machine; one thermostat counted by VT's
+central boiler, one not. Generic names only.
 
-VT 13.1.0 asks the plugin: its boiler follows the plugin's answer, through VT's own delay and
-commands, and VT's reloads; without the plugin its thresholds decide. An older VT (``older_vt``: the
-same VT without the one method by which the library knows that it can ask, as 13.0.2 is) raises
-``NotSupported``: the plugin's decider is UNSUPPORTED, VT's boiler does exactly what it does without
-the plugin, and the plugin still works out its answer from what VT's API offers (the entities show
-it). Also: that the plugin sends VT nothing; its one write, the thresholds' button, against VT's own
-number.
+VT asks the plugin: its boiler follows the plugin's answer, through VT's own delay and commands,
+and VT's reloads; without the plugin its thresholds decide. An older VT (``older_vt``: the same VT
+without the one method by which the library knows that it can ask, as 13.0.2 is) raises
+``NotSupported``: the plugin's decider is UNSUPPORTED, VT's boiler does exactly what it does
+without the plugin, and the plugin still works out its answer from what VT's API offers (the
+entities show it). Also: that the plugin sends VT nothing; its one write, the thresholds' button,
+against VT's own number.
 
 The plugin is run here as its runtime, not as a Home Assistant entry: the entry's repairs and
 entities (items 5 and 6) are not part of this item, and their tests beside the real VT belong with
@@ -180,20 +180,6 @@ def older_vt(monkeypatch: pytest.MonkeyPatch) -> None:
     from custom_components.versatile_thermostat.vtherm_central_api import VersatileThermostatAPI
 
     monkeypatch.delattr(VersatileThermostatAPI, "_get_central_boiler_runtime")
-
-
-@pytest.fixture
-def active_by_the_valve_alone(monkeypatch: pytest.MonkeyPatch) -> None:
-    """VT as its first beta of 14 is: a thermostat over heads whose valves VT drives is "active" by
-    the valves' reported opening, whatever the heads report."""
-    from custom_components.versatile_thermostat.thermostat_climate_valve import (
-        ThermostatOverClimateValve,
-    )
-
-    def is_device_active(self: Any) -> bool:
-        return any(valve.is_device_active is True for valve in self._underlyings_valve_regulation)
-
-    monkeypatch.setattr(ThermostatOverClimateValve, "is_device_active", property(is_device_active))
 
 
 class World:
@@ -552,7 +538,7 @@ async def test_no_heat_when_vt_asks_for_none(world: World) -> None:
     assert world.snap.decision.reason is HouseReason.NOTHING
 
 
-# --- VT 13.1.0 asks the plugin: its boiler follows the plugin's answer ------------------------
+# --- VT asks the plugin: its boiler follows the plugin's answer -------------------------------
 
 
 async def test_vts_boiler_follows_the_plugin_and_not_the_thresholds(world: World) -> None:
@@ -1501,10 +1487,12 @@ async def test_unticking_the_counted_thermostat_leaves_no_zone_counted_and_no_he
 
 # --- a thermostat over a climate whose valve VT drives (VT's issue 2322) ---------------------
 #
-# VT 13.1.0: such a thermostat is "active" only while its climate does not report idle, so a head
-# that reports idle with its valve held open makes VT's ``is_device_active`` False, with no valve
-# diagnostics. The plugin reads VT's own ``hvac_action``, which follows the valve. The test is the
-# device: it sets the states of the head and of its valve; VT's commands to them are not obeyed.
+# VT 14.0.0: such a thermostat is "active" while its valve reports open, whatever its climate
+# reports and also where that climate is off. VT 13.1.0 asked the climate too: a head that
+# reported idle with its valve held open made ``is_device_active`` False, and the plugin reads
+# VT's own ``hvac_action`` there, which follows the valve (``tests/test_zones.py`` holds both).
+# The test is the device: it sets the states of the head and of its valve; VT's commands to them
+# are not obeyed.
 
 
 async def trv_house(world: World, **device: Any) -> None:
@@ -1523,16 +1511,16 @@ def vt_view(world: World) -> Any:
     return links(world.hass)[ZONE_T].runtime
 
 
-async def test_vt_calls_a_head_that_reports_idle_with_its_valve_open_not_active_but_acts_on_it(
+async def test_vt_calls_a_head_that_reports_idle_with_its_valve_open_active_and_heating(
     world: World,
 ) -> None:
-    """The fact the rule rests on, as VT 13.1.0 has it: not active, no valve diagnostics, a head
-    that is on, and an action of "heating" that follows the valve."""
+    """The fact the rule rests on, as VT 14.0.0 has it: active by the valve, no valve diagnostics, a
+    head that is on, and an action of "heating" that follows the valve."""
     await trv_house(world, action="idle", opening=100)
     await world.plugin()
     await world.advance(60)
     thermostat = vt_view(world)
-    assert thermostat.is_device_active is False
+    assert thermostat.is_device_active is True
     assert thermostat.valve_diagnostics == ()
     assert thermostat.hvac_action == "heating"
     assert [str(u.observed_hvac_mode) for u in thermostat.underlying_diagnostics] == ["heat"]
@@ -1565,26 +1553,16 @@ async def test_the_valve_closed_the_zone_is_closed_and_there_is_no_heat(world: W
     assert runtime.command is False
 
 
-async def test_a_head_that_is_off_is_closed_whatever_the_valve_reports(world: World) -> None:
-    await trv_house(world, mode="off", action="off", opening=100)
-    runtime = await world.plugin()
-    await world.advance(900)
-    assert [str(u.observed_hvac_mode) for u in vt_view(world).underlying_diagnostics] == ["off"]
-    assert world.zone(ZONE_T).reading.given.opening is False
-    assert world.zone(ZONE_T).reading.heads_off is True
-    assert runtime.command is False
-    assert world.state(BOILER) == "off"
-
-
-async def test_a_head_that_is_off_is_closed_also_where_vt_calls_it_active_by_its_valve(
-    world: World, active_by_the_valve_alone: None
+async def test_a_head_that_is_off_is_closed_though_vt_calls_it_active_by_its_valve(
+    world: World,
 ) -> None:
-    """VT 14: the valve's report alone makes the thermostat active; the boiler must not start for
-    a head that is off, and must once the head is on again."""
+    """The valve's report alone makes the thermostat active; the boiler must not start for a head
+    that is off, and must once the head is on again."""
     await trv_house(world, mode="off", action="off", opening=100)
     runtime = await world.plugin()
     await world.advance(900)
     assert vt_view(world).is_device_active is True
+    assert [str(u.observed_hvac_mode) for u in vt_view(world).underlying_diagnostics] == ["off"]
     assert world.zone(ZONE_T).problem is None  # known and closed, not unknown
     assert world.zone(ZONE_T).reading.given.opening is False
     assert world.zone(ZONE_T).reading.heads_off is True
@@ -1597,8 +1575,51 @@ async def test_a_head_that_is_off_is_closed_also_where_vt_calls_it_active_by_its
     assert world.state(BOILER) == "on"
 
 
+async def test_a_head_switched_off_in_the_call_stops_the_boiler_and_is_named(world: World) -> None:
+    """Only the head, while the boiler runs for its zone; its valve goes on reporting open."""
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert runtime.command is True
+    world.trv(mode="off", action="off", opening=100)
+    await world.advance(60)
+    assert vt_view(world).is_device_active is True
+    assert world.snap.decision.zones[ZONE_T].role is Role.HEAD_OFF
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    world.trv(mode="heat", action="idle", opening=100)
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_T].role is Role.CALLS
+    assert runtime.command is True
+
+
+async def test_a_head_that_gets_lost_in_the_call_stops_the_boiler_after_the_gap_and_says_so(
+    world: World,
+) -> None:
+    """Unavailable while the boiler runs for its zone; its valve goes on reporting open."""
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert runtime.command is True
+    world.trv(mode="unavailable", action=None, opening=100)
+    await world.advance(60)  # a short gap: the zone calls on
+    assert world.snap.decision.zones[ZONE_T].role is Role.CALLS
+    assert runtime.command is True
+    await world.advance(90)
+    assert world.snap.decision.reason is HouseReason.OPENING_UNKNOWN
+    assert world.snap.decision.zones[ZONE_T].role is Role.OPENING_UNKNOWN
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    await world.advance(600)  # out of the call by now: it says the same
+    assert world.snap.decision.zones[ZONE_T].role is Role.OPENING_UNKNOWN
+    world.trv(mode="heat", action="idle", opening=100)
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_T].role is Role.CALLS
+    assert runtime.command is True
+
+
 async def test_a_head_that_is_unavailable_is_unknown_though_its_valve_reports_open(
-    world: World, active_by_the_valve_alone: None
+    world: World,
 ) -> None:
     await trv_house(world, action="idle", opening=100)
     world.trv(mode="unavailable", action=None, opening=100)

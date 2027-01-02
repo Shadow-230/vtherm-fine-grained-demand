@@ -36,7 +36,7 @@ from homeassistant.helpers import config_validation as cv
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components/vtherm_zone_boiler_demand"
 TRANSLATIONS = sorted((COMPONENT / "translations").glob("*.json"))
-# The VT the plugin needs (13.1.0) needs Home Assistant 2026.11.0 (its hacs.json): the plugin's
+# The VT the plugin needs (14.0.0) needs Home Assistant 2026.11.0 (its hacs.json): the plugin's
 # minimum follows it.
 MIN_HOME_ASSISTANT = "2026.11.0"
 

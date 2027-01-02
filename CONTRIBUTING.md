@@ -140,8 +140,6 @@ Every pull request runs these checks on GitHub Actions:
   warning runs only where its own differs. This is checked on a pull request into `main`, on a
   run that confirms (it found a marker), and when started by hand. Every one of them runs on the
   weekly schedule, and when started by hand with the input `early_warnings` set to `always`.
-  One exception: while GitHub's newest release of Versatile Thermostat is 13.0.2, older than the
-  pinned 13.1.0, its warning does not run.
   Where the comparison itself fails or is cut short, every early warning runs. Each early warning
   runs every test in the same parts as the two "Parts and floors" checks, each part a check of its
   own; each part checks its own record right after its tests.

@@ -6,7 +6,7 @@
     "step": {
       "menu": {
         "title": "Zone Boiler Demand for Versatile Thermostat",
-        "description": "{checks}\n\n**Po „Utwórz” wtyczka od razu decyduje o kotle.** Potrzebuje Versatile Thermostat 13.1.0 lub nowszego; przy starszym powiedzą o tym Naprawy. Ustaw w Versatile Thermostat bezpieczne progi: decydują, gdy wtyczka nie działa.\n\n{state}",
+        "description": "{checks}\n\n**Po „Utwórz” wtyczka od razu decyduje o kotle.** Potrzebuje Versatile Thermostat 14.0.0 lub nowszego; przy starszym powiedzą o tym Naprawy. Ustaw w Versatile Thermostat bezpieczne progi: decydują, gdy wtyczka nie działa.\n\n{state}",
         "menu_options": {
           "home": "Dom",
           "zones": "Strefy",
@@ -791,7 +791,7 @@
         "boiler_command_missing": "Jego kocioł centralny: brakuje jednej z dwóch komend, włączenia lub wyłączenia — Versatile Thermostat może przełączać kocioł tylko w jedną stronę.",
         "boiler_found": "Jego kocioł centralny: znaleziony, z obiema komendami.",
         "decider_ready": "Versatile Thermostat pyta tę wtyczkę o kocioł.",
-        "decider_unsupported": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł, więc decydują jego progi. Zaktualizuj Versatile Thermostat do 13.1.0 lub nowszego i uruchom ponownie Home Assistant. Jeśli masz wystarczająco nowy, odrzucił on wtyczkę: zobacz dziennik.",
+        "decider_unsupported": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł, więc decydują jego progi. Zaktualizuj Versatile Thermostat do 14.0.0 lub nowszego i uruchom ponownie Home Assistant. Jeśli masz wystarczająco nowy, odrzucił on wtyczkę: zobacz dziennik.",
         "decider_taken": "O kotle decyduje już inna wtyczka: ta do niego nie sięga.",
         "decider_waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki o kocioł.",
         "thresholds_zero": "Jego progi: oba są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Naprawa proponuje ustawić liczbę aktywnych urządzeń na jeden.",

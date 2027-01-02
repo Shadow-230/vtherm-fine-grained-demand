@@ -2372,12 +2372,12 @@ def test_a_zone_that_asks_for_a_little_all_day_hands_no_call_on(asked: float, en
         ("pause", None),
     ],
 )
-def test_a_zone_by_power_shut_in_the_call_has_the_role_of_a_shut_one(
+def test_a_zone_shut_in_the_call_has_the_role_of_a_shut_one_by_power(
     valve: str, role: Role | None
 ) -> None:
     """Its watts are not in the sum; its place in the call stays. So too a relay in its pause, but
-    not in one its actuator outlasts. By temperature every zone in the call keeps its role. The
-    study holds the call by power."""
+    not in one its actuator outlasts. By temperature a zone in the call keeps its role, unless its
+    opening is not known. The study holds the call by power."""
     first = {"hall": asks(350.0), "bath": asks(10.0), "room": temp(0.2), "den": temp(0.06)}
     home = burning(P, T, study=asks(350.0), **first)
     decision = home.at(
@@ -2393,7 +2393,8 @@ def test_a_zone_by_power_shut_in_the_call_has_the_role_of_a_shut_one(
     shares = [decision.zones[name] for name in first]
     assert [share.member for share in shares] == ["caller", "joined"] * 2
     assert [share.role for share in shares[:2]] == [role or Role.CALLS, role or Role.ADDS]
-    assert [share.role for share in shares[2:]] == [Role.CALLS, Role.ADDS]
+    unknown = Role.OPENING_UNKNOWN if valve == "unknown" else None
+    assert [share.role for share in shares[2:]] == [unknown or Role.CALLS, unknown or Role.ADDS]
     assert [share.holds for share in shares] == [role is None] * 2 + [True] * 2
 
 
@@ -3128,6 +3129,55 @@ def test_a_zone_by_power_whose_heads_go_off_in_the_call_says_so() -> None:
     off = replace(asks(350.0, "shut"), heads_off=True)
     share = home.at(240.0, True, False, hall=off, study=asks(350.0)).zones["hall"]
     assert (share.member, share.holds, share.role) == ("caller", False, Role.HEAD_OFF)
+
+
+@pytest.mark.parametrize("value", [1.0, 0.05, -0.05], ids=["cold", "small", "warm"])
+def test_a_zone_by_temperature_whose_heads_go_off_in_the_call_says_so(value: float) -> None:
+    """Switched off while the boiler runs for it: the boiler stops as for a shut valve, the zone
+    keeps its place in the call, and only the words name the heads."""
+    plain = burning(hall=temp(1.0)).at(240.0, True, False, hall=temp(value, "shut"))
+    home = burning(hall=temp(1.0))
+    off = home.at(240.0, True, False, hall=replace(temp(value, "shut"), heads_off=True))
+    share = off.zones["hall"]
+    assert (share.member, share.holds, share.role) == ("caller", True, Role.HEAD_OFF)
+    assert (off.outcome, off.reason) == (Outcome.IDLE, HouseReason.NOT_OPEN)
+    assert replace(off, zones={"hall": replace(share, role=Role.CALLS)}) == plain
+    on = home.at(300.0, hall=temp(value))  # on again: the call goes on
+    assert (on.outcome, on.zones["hall"].role) == (Outcome.HEAT, Role.CALLS)
+
+
+@pytest.mark.parametrize("value", [1.0, 0.05, -0.05], ids=["cold", "small", "warm"])
+def test_a_zone_by_temperature_whose_opening_gets_lost_in_the_call_says_so(value: float) -> None:
+    """Its head or its valve is unavailable while the boiler runs for it: through a short gap the
+    zone calls on; then the boiler stops, and the zone says what the house says."""
+    home = burning(hall=temp(1.0))
+    gap = home.at(240.0, True, False, hall=temp(value, "gap"))
+    assert (gap.outcome, gap.zones["hall"].role) == (Outcome.HEAT, Role.CALLS)
+    lost = home.at(300.0, True, False, hall=temp(value, "unknown"))
+    share = lost.zones["hall"]
+    assert (share.member, share.holds, share.role) == ("caller", True, Role.OPENING_UNKNOWN)
+    assert (lost.outcome, lost.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
+    back = home.at(360.0, hall=temp(value))
+    assert (back.outcome, back.zones["hall"].role) == (Outcome.HEAT, Role.CALLS)
+
+
+def test_heads_that_go_off_in_a_call_another_zone_keeps_are_named_and_the_boiler_runs_on() -> None:
+    zones = {"hall": temp(1.0), "bath": temp(0.15)}
+    plain = burning(**zones).at(240.0, True, False, hall=temp(1.0), bath=temp(0.15, "shut"))
+    off = burning(**zones).at(
+        240.0, True, False, hall=temp(1.0), bath=replace(temp(0.15, "shut"), heads_off=True)
+    )
+    assert heats(off)
+    assert (off.zones["bath"].member, off.zones["bath"].role) == ("joined", Role.HEAD_OFF)
+    bath = replace(off.zones["bath"], role=plain.zones["bath"].role)
+    assert replace(off, zones={**off.zones, "bath": bath}) == plain
+
+
+@pytest.mark.parametrize("valve", ["open", "unknown"])
+def test_in_the_call_the_heads_are_named_only_behind_a_shut_valve(valve: str) -> None:
+    home, other = burning(hall=temp(1.0)), burning(hall=temp(1.0))
+    off = home.at(240.0, True, False, hall=replace(temp(1.0, valve), heads_off=True))
+    assert off == other.at(240.0, True, False, hall=temp(1.0, valve))
 
 
 def test_a_zone_in_the_call_has_its_role_in_it_though_it_is_warm() -> None:
